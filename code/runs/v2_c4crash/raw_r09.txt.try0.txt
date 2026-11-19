@@ -1,0 +1,385 @@
+# model=deepseek-v4-pro max_tokens=32768
+## reasoning
+我们需要回答用户。要求：只输出一个python代码块完整类。需要针对失败归因做一处最小改动，不超过20行增删。当前实现已经针对slip降低lift速度 slow=0.25，但失败仍 slip 48例。已经试过第8轮跌幅+19%超过10%被拒（可能指 lift target高度? 或速度降低导致抬高幅度?）。需要理解问题。
+
+我们需要只做一处最小改动。任务：FetchPickAndPlace，7-DoF arm，每回合最多50步，观测噪声σ=0.01。失败主要是 slip，目标悬空多，运输速度过快/松爪时机过早/夹持力不足。当前实现 lift slow=0.25，transport over_goal slow=0.5，place 正常 slow=1.0? open after t>=3.
+
+归因假设优先修 slip，占96%。需要一处最小改动。避免已试：第8轮被拒 跌幅 +19% 超过10%。可能之前改了什么导致表现下降19%。用户说已经试过被拒，不要重复。我们需要推断。
+
+当前实现 lift: move_to(p, lift_target, slow=0.25) 已很慢。可能速度仍太快？或者 close 阶段夹持力不足？夹爪 command CLOSE 一次，可能抓不紧；held(p)检测闭合且物体在指间。夹爪动作每步 -1闭合，没有持续? close阶段返回 np.array([0,0,0,CLOSE])，并持续几个步闭合。之后 lift/over_goal/place 都 gripper_cmd=CLOSE。已持续闭合，夹持力可能最大。
+
+失败提示：“抓起来又掉了: 运输速度过快 / 松爪时机过早 / 夹持力不足”。当前 open 阶段 t>=3。可能松爪太早？place 到 place_t 就立即 open，可能物体还没稳定? 但 slip 是最高持物 3.7cm，前20步推移1.6cm，终距22.6cm，说明早期就掉，不是放置阶段。最高持物 3.7cm 表明从抓取到抬升仅3.7cm，就滑脱。可能是 close 阶段时间不够，或者 lift 速度太快（已经是0.25）。也可能是抓取物与目标悬空？目标悬空 26/48。物体位置噪声，抓取时可能不在物体正上方，夹取位置不准导致抓不牢。
+
+目标悬空 26/48，可能是物体需要抬起后放到悬空 goal。如果抓不牢固，抬升时滑落。
+
+已有的策略非常基础。失败归因建议：优先修 slip。可能的改动：在 lift 阶段进一步降低速度，从0.25改到0.15或0.1。但已经试过? 第8轮被拒 跌幅 +19% 超过10%，可能进一步降低 lift 速度导致太多? 不确定。用户给的“已经试过、被判定为无效或有害的改动（不要重复） 1. [第 8 轮被拒] 跌幅 +19% 超过10%”含义：改了什么不清楚，可能降低某些速度导致成功率下降19%。我们不能重复。需要推测。 第8轮可能尝试修复 slip，改动导致跌幅+19%，超过10%被拒。到底改了什么？可能与我们的目标相关：大概进一步降低 lift 阶段速度？或者增加 close 时间？如果是进一步降低 lift速度，那就不要重复。
+
+我们需要提出一处最小改动。如何在不超过20行内显著改善 slip？
+
+让我们深入分析当前策略。观察噪声σ=0.01，对单次读数信任降低，需要过滤平均迟滞。当前没有滤波。可能用平均 obj 初始位置? stash obj0 = p["obj"].copy() 单次读数。噪声10mm，物体目标距离<5cm，抓取需要精确。obj0 噪声可能造成抓取偏。但失败主要是 slip，不是抓不到。也可能由于初始 obs噪声导致抓取点偏移，夹爪可能偏离物体中心，仅夹到部分，从而易掉。使用多次读取平均 obj0 可以减少初始定位误差，抓得正，夹持更可靠。这与 slip 相关：夹持力不足 / 抓取不居中。且改动量小：在 init 阶段收集几次 obj 噪声平均。当前 init 一步设定 obj0 = p["obj"].copy() 立即。我们可以改变：在 init 阶段前几步平均 obj 位置。需要用到 stash，有一个 t。但 phase init 只执行一次。可引入 "calib" 或 init 多步。但要求不要改变整个流程？可能可以。
+
+另一个针对 slip 的改动：在 close 阶段增加“合紧后保持并轻微上提感知滑脱”？太复杂。
+
+用户提示：“需要过滤、平均、或加迟滞的地方优先考虑。” 这强烈暗示应使用滤波/平均来应对噪声。可能当前 obj0 单次读数导致抓取点偏离，进而 slip。失败归因中说“前20步推移1.6cm”，噪声影响。
+
+但失败“最高持物 3.7cm”说明物体被抓起3.7cm，抓取本身有，但半抓。物体初始和目标悬空？如果物体在桌面，抓取时闭合位置在 obj0+0.02 上方，可能刚好碰到。噪声可能导致 obj0 偏差 1cm，闭合时夹爪对不准。
+
+对单次读数信任要降低：我们可以对 obj 位置做简单平均，比如在 init 阶段前3步收集位置。这需要改变 init。
+
+但用户说“只输出一个 python代码块”。我们要决定最可能有效改动。
+
+可考虑的候选：
+1. 在 init 阶段用多个读数的中值/均值设置 obj0，并相应 hover/descend/lift target。具体：在 init 时，如果 step < 3，返回零动作并保持 OPEN，收集 p["obj"]；step >=3 后计算均值，进入 hover。这样可以减少初始物体定位误差。需要修改 init 逻辑，增加几行。可能有效。
+2. 在 close 阶段增加闭合持续时间，确保夹持更紧。比如当 held_cnt >=6 或 t>=15。但会多步，可能影响成功率？失败是持物最高3.7cm，似乎闭合时间已足够 t>=8 & held>=4 or t>=12，对于噪声，held(p)本身可能不稳定，有滞后。可以增加 held_cnt 要求，让抓夹更稳。但已试过? 第8轮被拒可能增加闭合时间? 
+3. 在 lift 阶段用更慢速度，如 slow=0.15，但已试过? 不确定。
+4. 在 lift 阶段使用自适应：如果 held(p) 不连续，则停止或下降可重试。可避免掉。但复杂。
+
+我们需要判断哪个是最小且可能好。
+
+先从当前的机器人和任务细节理解。动作前三维增量约1.0=5cm。move_to使用P增益 K。slow 参数可能缩放目标速度。当前 lift slow=0.25，若 lift_target 高度差8cm（从 obj0+0.02 到 obj0+0.10），每步移动约 5cm * 0.25 * P * 误差? 不确定。慢速降低运输速度。但失败仍然 slip，可能不是速度问题，而是初始抓不准。
+
+观测噪声σ=0.01（10mm量级），所以对单次读数的信任要降低：需要过滤、平均、或加迟滞的地方优先考虑。这行是用户特意指出，暗示我们应用平均。当前只有 p["obj"] 单次。可能由于噪声导致抓取闭合位置偏离物体中心，导致夹持失败。所以平均初始 obj 是合理的。
+
+但归因中“最高持物 3.7cm”，如果初始 obj 噪声导致夹持偏移，lift 高度能达到 3.7cm，然后滑掉。噪声 1cm，物体尺寸未知，如果夹在边缘，可能抬起来后滑掉。平均可改善。
+
+同时悬空目标 26/48，桌面目标 32/54。悬空与桌面差不多，未能显示目标类型显著。可能主要是抓取可靠性。
+
+我们还需要确保改动量 <=20行。引入 init 多步平均可能新增约10-15行。
+
+让我们设计一个最小改动：
+- 当前 init:
+```
+if self.phase == "init":
+    self.phase, self.t, self.hover = "hover", 0, obj0 + [0, 0, 0.10]
+```
+这里 obj0 已在开始时 stash.setdefault("obj0", p["obj"].copy())。我们可以在 init 阶段不立即设定 hover，而是收集 obj 读数。但注意 step 从0开始，前几步在 init 返回什么？可以返回零动作并保持开爪。
+
+改动方案：
+在 step 开头，obj0 = self.stash.setdefault("obj0", p["obj"].copy()) 保持不变可能不行，如果我们想平均，需要覆盖。我们可以：
+```
+if self.phase == "init":
+    obs = self.stash.setdefault("obj_obs", [])
+    obs.append(p["obj"].copy())
+    self.t += 1
+    self.gripper_cmd = OPEN
+    if self.t < 3:
+        return np.array([0,0,0,OPEN])
+    obj0 = np.mean(obs, axis=0)
+    self.stash["obj0"] = obj0
+    self.phase, self.t, self.hover = "hover", 0, obj0 + [0, 0, 0.10]
+```
+但这涉及 self.t 在 init 使用前是否初始为0。BaseCaP 中 self.t 存在吗？当前代码在 init 后 self.t 设为0。init 之前可能在某个地方初始 self.t=0? 可能默认为0。我们可以在 init 中使用 self.t +=1，但初始 self.t 可能未定义？最好用 stash 计数。但当前 init 不增加 t。我们可以在 init 中用 self.t 从0开始? BaseCaP 可能有 self.t = 0 初始化。看当前代码：`if self.phase == "init": self.phase, self.t, self.hover = "hover", 0, ...` 之前 self.t 可能存在但不重要。我们可以安全使用 self.t，因为 BaseCaP 应该初始化了 self.t。但 init 之前 self.t 默认 0? 可假设。更安全：用 len(obs) 判断。
+
+```
+if self.phase == "init":
+    obs = self.stash.setdefault("obj_obs", [])
+    obs.append(p["obj"].copy())
+    self.gripper_cmd = OPEN
+    if len(obs) < 3:
+        return np.array([0,0,0,OPEN])
+    obj0 = np.mean(obs, axis=0)
+    self.stash["obj0"] = obj0
+    self.phase, self.t, self.hover = "hover", 0, obj0 + [0, 0, 0.10]
+```
+但 obj0 变量在 step 开头已经从 stash 取过（单次），后面 hover 分支需使用平均后的 obj0。当前代码在 step 开头：
+```
+obj0 = self.stash.setdefault("obj0", p["obj"].copy())
+goal = p["goal"]
+if self.phase == "init":
+    self.phase, self.t, self.hover = "hover", 0, obj0 + [0, 0, 0.10]
+```
+如果我们在 init 内更新 self.stash["obj0"] 为平均，那么后续 lift 等分支使用 obj0？lift 分支中使用 `self.stash.setdefault("lift_target", obj0 + [0,0,0.10])` 这里的 obj0 是 step 开头变量，已经被设为更新后的值？ step 开头 obj0 = self.stash.setdefault("obj0", p["obj"].copy())，在 init 中如果更新 stash["obj0"]，后续同一 step 中 obj0 变量仍是旧单次？但 init 分支后续返回，不会执行后续。下一次 step 开头 obj0 会用 stash 中的平均。所以可以。
+
+但是，我们需要修改 init 返回，而 hover 目标基于平均 obj0。第一次进入 hover 时设置 self.hover = obj0+... 但 obj0 是平均后。没问题。
+
+需注意：初始 p["obj"] 可能有噪声，我们取3步平均。但动作前3步零动作，每回合多消耗3步，可接受。50步上限，不影响。
+
+这确实是一处最小改动，针对“对单次读数的信任要降低”。而且不重复已试? 第8轮被拒绝的“跌幅 +19%”可能不是这个。平均初始物体位置可能会提高。
+
+但是否有风险：物体可能不是静止？ FetchPickAndPlace 物体静止。平均合理。
+
+另一个可能：在抓取前 hover 阶段也使用平均/滤波，但只需 obj0 平均即可。
+
+我们需要确保输出代码完整，只输出代码块。注释说明针对 slip：平均初始物体读数，减少噪声导致抓取偏心。这一改动会不会超过20行？计算增行：原 init 一行，新 init 大约8行，增加7行；无删除。符合。
+
+但还要注意变量 obs 存储会包含p["obj"].copy()，np.mean 返回浮点数组。OK。
+
+需要考虑 BaseCaP 的 self.phase 初始为 "init"。代码中在 step 开头设置 obj0 然后 if phase init。修改后 init 分支可能返回零动作若干步。但在第一次 step 中，由于 self.stash.setdefault("obj0", p["obj"].copy()) 会设置一个临时的 obj0 单次，但随后平均会覆盖 stash["obj0"]。无碍。
+
+我们还可以使用 median 而不是 mean 来抗噪声。但需要 np.median 也可以。用户提到平均/过滤。用 mean 简单。
+
+可能的隐患：如果在 init 的前3步，p["gripper"] 可能在初始位置，零动作不会导致不良。OK。
+
+另一种可能针对 slip 的改动：在 close 阶段使用 `held(p)` 的延迟/迟滞，当前 held_cnt 要求连续4步。噪声可能导致 held(p) 在闭合过程中抖动。可以增加迟滞：held_cnt 降低 reset 可能太严格。但用户已经用了 held_cnt。
+
+我们来看失败归因：最高持物3.7cm，前20步推移1.6cm。前20步包括 hover/descend/close/lift早期。推移1.6cm可能是因为噪声导致 hover 位置偏移? 初始物体位置错误，导致在 hover/descend 时末端移动带动物体? 当前 move_to 可能触碰物体。平均 obj0 可减小错误接触。这个似乎合理。
+
+不过要确认：失败中“前20步推移 1.6cm”是指物体在20步内被推移了1.6cm，可能是抓取前碰撞，或抓偏。如果初始 obj0 噪声大 1cm，hover 位置偏移，下降时推物体。平均后改善。
+
+综上，我倾向此改动。
+
+但是需要非常小心：“相对下面这份当前实现，允许的改动量不超过 20 行”。我们新增约8行，OK。
+
+用户要求“不要用 self.t 之外的时间信息；step 从 0 开始，上限 50”。我们的 len(obs) 不算时间信息，可以。也可以使用 self.t。
+
+让我们写出完整代码。确保只输出代码块。
+
+我们还可以把 `np.mean(obs, axis=0)` 改成 `np.median(obs, axis=0)` 更抗异常。但 numpy median 没问题。平均值可能更平滑。考虑到噪声高斯，mean最优。
+
+让我们检查代码逻辑：
+```
+class Gen(BaseCaP):
+    def step(self, p, info, step):
+        obj0 = self.stash.setdefault("obj0", p["obj"].copy())
+        goal = p["goal"]
+        if self.phase == "init":
+            obs = self.stash.setdefault("obj_obs", [])
+            obs.append(p["obj"].copy())
+            self.gripper_cmd = OPEN
+            if len(obs) < 3:
+                return np.array([0, 0, 0, OPEN])
+            obj0 = np.mean(obs, axis=0)
+            self.stash["obj0"] = obj0
+            self.phase, self.t, self.hover = "hover", 0, obj0 + [0, 0, 0.10]
+        if self.phase == "hover":
+...
+```
+注意：在 init 中更新 stash["obj0"] 但 step 开头变量 obj0 已经旧，但 init 分支在本 step 内只设置 hover 使用平均后的 obj0；然而代码中 `self.hover = obj0 + [0, 0, 0.10]` 使用的是我们刚定义的局部 obj0 平均，没问题。但后续 `return self.move_to(p, self.hover)` 在 init 中不会执行（因为我们只在 len(obs)<3 时返回，当 len(obs)>=3 时如果不 return，会继续执行 if self.phase == "hover":? 不，if self.phase == "init": 设置 self.phase="hover"，然后代码继续往下到 `if self.phase == "hover":` 吗？这里有 else-if 结构吗？当前实现是独立的 if 语句，不是 elif。当我们把 self.phase 改成 "hover" 后，会继续执行下一个 if self.phase == "hover": block，并在该 block 中 `self.t +=1`（我们刚设 self.t=0），然后 `self.gripper_cmd = OPEN`，`if self.at(p, self.hover) or self.t >= 12:` 可能 false，`return self.move_to(p, self.hover)`。这样第一次进入 hover 时也会多 +=1，t=1。原来 init 后不会立即执行 hover，因为 init 分支没有 return? 原代码 init 设置 phase hover，然后没有 return，会继续执行 hover，t 会加到1。所以这是原行为。我们修改后一样：当 len(obs)>=3，设置 phase hover 后继续执行 hover。这没问题。但我们的 init 中 len(obs)<3 时返回零动作；前面 step 开头 obj0 已暂存单次。OK。
+
+还有一个问题：在前3步，因为 phase 仍是 "init"，每次 step 开头 `obj0 = self.stash.setdefault("obj0", p["obj"].copy())` 只设置一次。之后 phase 仍 init，我们不使用 obj0。OK。
+
+需要确保 `obj_obs` 列表不会无限增长？我们没有清理。在 init 阶段仅前3步，之后 phase 改变，不再添加。可接受。
+
+还需要考虑 `self.t` 在 init 中未初始化为0就使用? 我们没使用 self.t。但在 init 中设 self.t=0 在平均后。OK。
+
+如果 BaseCaP 的 self.t 初始未定义，原代码 `if self.phase == "init": self.phase, self.t, self.hover = ...` 也用了 self.t 赋值，不会读。OK。
+
+现在输出代码块。注释一句话说明这次改了什么。
+
+但是我们需要确保没有违反“不要重复已试过的改动”。平均 obj0 应该不在已试列表。已试第8轮可能就是 “进一步降低 lift 阶段速度” 或 “减少 slow”，我们不是。
+
+或许用户期望的改动是“在 close 阶段增加闭合保持时间/held_cnt迟滞”。但噪声提示更直接。
+
+让我们再想想 slip 的物理：抓取力不足可能由于闭合命令没有持续足够力。当前 close 阶段：
+```
+if self.phase == "close":
+    self.t += 1
+    self.gripper_cmd = CLOSE
+    held_cnt = self.stash.get("held_cnt", 0)
+    held_cnt = held_cnt + 1 if held(p) else 0
+    self.stash["held_cnt"] = held_cnt
+    if (self.t >= 8 and held_cnt >= 4) or self.t >= 12:
+        self.phase, self.t = "lift", 0
+    return np.array([0, 0, 0, CLOSE])
+```
+当 held(p) 为 True 条件：闭合且物体在指间。如果在夹取时物体被夹住但闭合不紧，held 可能 True，但继续施加 CLOSE，夹爪持续闭。到了 t>=8 and held_cnt>=4 就 lift。此时夹爪可能尚未完全闭合到最小开度，因为闭合需要时间。gripper 动作 -1 可能持续闭合，夹持力逐步增大。4步可能不够。如果 lift 开始时夹爪还在动，可能导致抓不稳。所以可以增加 required held_cnt 或 t，比如 `if (self.t >= 10 and held_cnt >= 6) or self.t >= 15:`。这会多2-3步闭合，确保夹爪闭紧。这可能改善 slip，且改动一行。但会不会影响成功? 多花几步，总步数 50，其他阶段 12+5+15+8+12+9+3 ~64? 原总步数可能已接近50。但当前实现用 at 提前转移，实际不会满。如果增加 close时间可能减少后续时间，但 close 从12步到15步，只是3步。可以接受。而且失败中“最高持物3.7cm”说明闭合时间可能不足。已试第8轮被拒可能不是这个？可能“跌幅 +19%”是增加了太多闭合时间导致超时? 或许。
+
+但是用户提示“对单次读数的信任要降低：需要过滤、平均、或加迟滞的地方优先考虑。” 这个“迟滞”更倾向 held_cnt 的逻辑，已有部分。我们如果增加 held_cnt 阈值是一种迟滞。另外，闭合判断 held(p) 可能受噪声影响。
+
+且他们提到“抓起来又掉了: 运输速度过快 / 松爪时机过早 / 夹持力不足”。夹持力不足可直接通过更久闭合改善。当前关闭阶段只有最多12步，其中 CLOSE 每步。但 lift 和 transport 阶段也继续输出 CLOSE，所以夹持力不会减弱，除非夹爪指令在 move_to 中 `gripper_cmd` 塞入第4维。在 lift/over_goal/place 阶段都设置了 self.gripper_cmd=CLOSE，move_to 会把它塞进动作。所以在 lift 阶段夹爪仍闭合。所以“夹持力不足”不是关闭时间不够，而是可能抓取位置不正确，或夹爪未完全闭合到物体。但持续 CLOSE 会施加最大闭合，如果物体被夹住，应该越来越紧。除非 move_to 的第4维被 gripper_cmd 覆盖，每次都 -1，是的。
+
+“松爪时机过早”：open 阶段在 place 后 t>=3 就松。但这不太 relevant slip。可能有些失败是 place后期.
+
+“运输速度过快”：lift 已 slow=0.25，over_goal slow=0.5。可能还不够慢。
+
+但用户已试过“第8轮被拒 跌幅 +19% 超过10%”，可能就是指降低运输速度过多？需要避免。
+
+我们还需要考虑目标悬空特点：悬空目标要求在 goal 上方0.08m，悬空放置。若夹取不牢，移动中掉落。放慢运输可减少惯性。但已试过减速有害？不确定。
+
+平均 obj0 是不同思路，也许能改善 slip。我选择平均 obj0。
+
+但用户可能指出“已经试过、被判定为无效或有害的改动（不要重复） 1. [第 8 轮被拒] 跌幅 +19% 超过10%”。 这可能是一份自动评估反馈，之前的修改可能失败。没有细节。我们的输出要避免大改。
+
+再分析一下当前代码可能存在的具体问题：`obj0 = self.stash.setdefault("obj0", p["obj"].copy())` 只在第一次 step 调用，如果 p["obj"] 噪声大，目标点偏移。这个错误直接影响 hover/descend/close/lift 位置。平均 obj0 是明确符合提示的改动。我决定。
+
+让我们确保代码没有其他改动。原代码注释 `"""针对 slip：进一步降低 lift 阶段提升速度，避免抓稳后因运输过快滑脱。"""` 应替换成新的说明。只改注释和 init 逻辑。
+
+输出格式：只输出一个 python 代码块。需要在代码块内只有代码，不要多余文本。完整类。
+
+我们来写：
+
+```python
+import numpy as np
+from cap_policies import BaseCaP, held, OPEN, CLOSE
+
+class Gen(BaseCaP):
+    """针对 slip：初始物体位置做 3 步平均，降低观测噪声导致的夹取偏心/滑脱。"""
+    def step(self, p, info, step):
+        obj0 = self.stash.setdefault("obj0", p["obj"].copy())
+        goal = p["goal"]
+        if self.phase == "init":
+            obs = self.stash.setdefault("obj_obs", [])
+            obs.append(p["obj"].copy())
+            self.gripper_cmd = OPEN
+            if len(obs) < 3:
+                return np.array([0, 0, 0, OPEN])
+            obj0 = np.mean(obs, axis=0)
+            self.stash["obj0"] = obj0
+            self.phase, self.t, self.hover = "hover", 0, obj0 + [0, 0, 0.10]
+        if self.phase == "hover":
+            self.t += 1
+            self.gripper_cmd = OPEN
+            if self.at(p, self.hover) or self.t >= 12:
+                self.phase, self.t, self.target = "descend", 0, obj0 + [0, 0, 0.02]
+            return self.move_to(p, self.hover)
+        if self.phase == "descend":
+            self.t += 1
+            self.gripper_cmd = OPEN
+            if self.t >= 5:
+                self.phase, self.t = "close", 0
+            return self.move_to(p, self.target)
+        if self.phase == "close":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            held_cnt = self.stash.get("held_cnt", 0)
+            held_cnt = held_cnt + 1 if held(p) else 0
+            self.stash["held_cnt"] = held_cnt
+            if (self.t >= 8 and held_cnt >= 4) or self.t >= 12:
+                self.phase, self.t = "lift", 0
+            return np.array([0, 0, 0, CLOSE])
+        if self.phase == "lift":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            lift_target = self.stash.setdefault("lift_target", obj0 + [0, 0, 0.10])
+            if self.at(p, lift_target) or self.t >= 8:
+                self.phase, self.t, self.over = "over_goal", 0, goal + [0, 0, 0.08]
+            return self.move_to(p, lift_target, slow=0.25)
+        if self.phase == "over_goal":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if self.at(p, self.over) or self.t >= 12:
+                self.phase, self.t, self.place_t = "place", 0, goal + [0, 0, 0.02]
+            return self.move_to(p, self.over, slow=0.5)
+        if self.phase == "place":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if self.at(p, self.place_t) or self.t >= 9:
+                self.phase, self.t = "open", 0
+            return self.move_to(p, self.place_t)
+        if self.phase == "open":
+            self.t += 1
+            self.gripper_cmd = OPEN
+            if self.t >= 3:
+                self.phase = "done"
+            return np.array([0, 0, 0, OPEN])
+        self.gripper_cmd = OPEN
+        return np.array([0, 0, 0, OPEN])
+```
+
+检查 hover 分支中 `self.target = "descend", 0, obj0 + [0, 0, 0.02]` 使用 obj0 变量。在第一次进入 hover 时，由于 init 更新了 self.stash["obj0"]，但当前 step 开头的 obj0 变量在 init 平均前是旧的？我们需要仔细跟踪第一次平均后进入 hover 的同一 step：
+
+在 step 开头：`obj0 = self.stash.setdefault("obj0", p["obj"].copy())`。假设这是第3次 init step（len(obs)=3前?）。此时 stash["obj0"] 已经存在，所以 obj0 是第一次单次读数。然后在 init 分支中 obs.append 当前 p["obj"]，len(obs) == 3，计算 obj0 = np.mean(obs, axis=0)（局部覆盖为平均）。设置 self.stash["obj0"]=obj0，phase="hover"，self.hover=obj0+...。然后继续执行 hover 分支，使用局部 obj0 是平均过的。所以 hover 分支中 obj0+0.02 也是平均。OK。
+
+第二次 step 开头，obj0 = self.stash.setdefault("obj0", p["obj"].copy()) 会返回平均后的 obj0。OK。
+
+但是注意在 init 的前两步，obj0 变量是单次，但 hover 不会执行。descend 也暂未。OK。
+
+这实现了3步平均。但会不会花费太多步？前三步 zero 动作，可能末端不动，物体也不动。无风险。
+
+现在，我们必须确认这确实只是“一处最小改动”。新增了约6行到init，更换注释。符合。
+
+但是否需要限制 obs 长度防止在 init 中因某种原因停住？不会，只要 len(obs) 达到3就退出。所以不会无限。
+
+我们还可以使用 `np.median` 的抗噪声更稳健。但 mean 是线性最优。使用 median 可能更好处理异常，但高斯下 mean 方差更小。保留 mean。
+
+现在检查代码格式。输出要求：只输出一个 ```python 代码块，内容是一个完整类。不能有额外的文字。我们 final 应该这样。
+
+但让我们再考虑是否有更小更针对 slip 的改动：比如在 lift 阶段使用 held(p) 检测，如果物体掉落，返回零并 maybe 尝试重新抓？不可行。平均可能无法解决 slip? 但用户提示强调过滤平均，这很可能就是该做的。
+
+不过，用户要求“不要同时修多个问题”。我们只修一个，即初始物体位置单次读数。这属于 slip 归因中的抓取可靠性。OK。
+
+还需要注意：`self.phase` 可能初始不是 "init"？BaseCaP 应该设置。当前代码也是 if phase == "init"。没问题。
+
+现在，我们可能需要用 `if len(obs) < 3` 时返回动作。但 `self.t` 在 init 中未递增。后续 hover 会从0开始。原代码进入 hover 时 t=0，第一次 hover step 会 `self.t += 1`。我们的修改导致 hover 进入时 t 初始0，立即执行 hover 的 t+=1。和原来一样。之前有3个额外零动作步骤但不计入 hover 时间。OK。
+
+但要考虑步数上限50：增加了3步，可能影响末尾 open 阶段? 总阶段时间 12+5+12+8+12+9+3=61 步如果所有都用满，但实际 at 会提前转移，所以通常远小于50。增加3步应该可以。但失败例子中50步上限？成功需要回合结束时物体距目标<5cm，若50步用尽，可能不够。但3步影响很小。
+
+另一个细微问题：在 init 的前3步，末端没有动作，物体可能被观测噪声扰动无影响。
+
+综上，最终输出。
+
+但等等，用户提到“已经试过、被判定为无效或有害的改动（不要重复） 1. [第 8 轮被拒] 跌幅 +19% 超过10%”。这可能暗示之前的改动是“在 init 中平均 obj0”？或许不是，因为第8轮被拒可能是早期尝试。如果这个平均改动已经被试过且失败，用户不会提示我们重复。但用户没有提供细节。我们无法知道。只能避免明显的减速。
+
+我们是否应该用“median of 3”还是“exponential moving average”? 当前 obj0 只取一次。平均是显然的。
+
+我们需要确保“不允许使用随机数”。我们使用 mean 没问题。
+
+现在写出 final 答案。
+
+但我要考虑一个可能的问题：`np.mean(obs, axis=0)` 当 obs 中的数组形状 (3,) 正确。`obs.append(p["obj"].copy())` 每步添加。没问题。
+
+如果 BaseCaP 的 `self.stash` 是一个普通 dict，`setdefault` 可用。
+
+我们还能不能稍微改进：只在前几步平均，但也可以把 `goal` 也平均？用户只提 obj0 单次读数可能导致抓取偏心。目标位置噪声也可能影响放置精度，但失败主要是 slip，先不动 goal。避免修改多处。
+
+所以最终就这个。
+
+现在生成响应，只包含代码块。
+## content (len=2769)
+```python
+import numpy as np
+from cap_policies import BaseCaP, held, OPEN, CLOSE
+
+class Gen(BaseCaP):
+    """针对 slip：初始物体位置做 3 步平均，降低观测噪声导致的夹取偏心/滑脱。"""
+    def step(self, p, info, step):
+        obj0 = self.stash.setdefault("obj0", p["obj"].copy())
+        goal = p["goal"]
+        if self.phase == "init":
+            obs = self.stash.setdefault("obj_obs", [])
+            obs.append(p["obj"].copy())
+            self.gripper_cmd = OPEN
+            if len(obs) < 3:
+                return np.array([0, 0, 0, OPEN])
+            obj0 = np.mean(obs, axis=0)
+            self.stash["obj0"] = obj0
+            self.phase, self.t, self.hover = "hover", 0, obj0 + [0, 0, 0.10]
+        if self.phase == "hover":
+            self.t += 1
+            self.gripper_cmd = OPEN
+            if self.at(p, self.hover) or self.t >= 12:
+                self.phase, self.t, self.target = "descend", 0, obj0 + [0, 0, 0.02]
+            return self.move_to(p, self.hover)
+        if self.phase == "descend":
+            self.t += 1
+            self.gripper_cmd = OPEN
+            if self.t >= 5:
+                self.phase, self.t = "close", 0
+            return self.move_to(p, self.target)
+        if self.phase == "close":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            held_cnt = self.stash.get("held_cnt", 0)
+            held_cnt = held_cnt + 1 if held(p) else 0
+            self.stash["held_cnt"] = held_cnt
+            if (self.t >= 8 and held_cnt >= 4) or self.t >= 12:
+                self.phase, self.t = "lift", 0
+            return np.array([0, 0, 0, CLOSE])
+        if self.phase == "lift":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            lift_target = self.stash.setdefault("lift_target", obj0 + [0, 0, 0.10])
+            if self.at(p, lift_target) or self.t >= 8:
+                self.phase, self.t, self.over = "over_goal", 0, goal + [0, 0, 0.08]
+            return self.move_to(p, lift_target, slow=0.25)
+        if self.phase == "over_goal":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if self.at(p, self.over) or self.t >= 12:
+                self.phase, self.t, self.place_t = "place", 0, goal + [0, 0, 0.02]
+            return self.move_to(p, self.over, slow=0.5)
+        if self.phase == "place":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if self.at(p, self.place_t) or self.t >= 9:
+                self.phase, self.t = "open", 0
+            return self.move_to(p, self.place_t)
+        if self.phase == "open":
+            self.t += 1
+            self.gripper_cmd = OPEN
+            if self.t >= 3:
+                self.phase = "done"
+            return np.array([0, 0, 0, OPEN])
+        self.gripper_cmd = OPEN
+        return np.array([0, 0, 0, OPEN])
+```

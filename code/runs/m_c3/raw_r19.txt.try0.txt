@@ -1,0 +1,298 @@
+# model=deepseek-v4-pro max_tokens=32768
+## reasoning
+我们需要改进机器人抓取控制器。用户要求：针对给定的失败归因，做一处最小改动，输出完整的新类。不要重写整个控制流程，不要同时修多个问题，不要引入随机性。
+
+失败归因主要 transport_fail 77%，提示：运输途中偏航: 目标被遮挡 / 没有闭环重读位姿 / 只做一次直线插值。已经试过无效或有害的改动（无）。当前实现。
+
+我们需要分析当前代码，并做一处最小改动，针对 transport_fail。当前 over_goal 阶段已经有一个水平闭环：offset_avg 低通滤波 offset = grip[:2] - obj[:2]，然后 ee_target[:2] = goal[:2] + offset_avg，z=goal[2]+0.08。这个看起来已经是闭环重读位姿？但可能问题：它在 over_goal 阶段只做一次直线插值？实际上超过 at 或 t>=12 进入 place。但运输途中偏航：目标被遮挡，没有闭环重读位姿？目标被遮挡可能指目标(goal)位置被机械臂或物体遮挡，但观测中有 goal 位置？目标悬空 35/75。提示说：运输途中偏航: 目标被遮挡 / 没有闭环重读位姿 / 只做一次直线插值。
+
+我们重新理解任务：FetchPickAndPlace，7-DoF 机械臂，每回合最多50步。目标悬空与否。成功判据：回合结束时物体距目标 < 5cm。
+
+当前代码流程：
+- init: 设置 obj0, hover=obj0+0.10
+- hover: 移动到 hover 上方，开爪，at 或 12 步后进入 descend
+- descend: 下降到 obj0 上方 0.02，开爪，5步后 close
+- close: 闭合等待 held 持续10步或20步，进入 lift
+- lift: 上移 0.10，慢速，at 或16步后进入 over_goal
+- over_goal: 计算水平 offset，设定 ee_target 为 goal 上方 0.08，加 offset 保持相对位置，慢速移动，at 或12步后进入 place
+- place: 移动到 goal 上方 0.02，闭合，4步后 open
+- open: 开爪不动。
+
+失败 transport_fail：运输途中偏航，目标被遮挡 / 没有闭环重读位姿 / 只做一次直线插值。从代码看 over_goal 阶段已经做了水平闭环，但可能还不够：它只在 over_goal 阶段做闭环，而且 ee_target 是从当前 grip 出发, 设置为 goal 上方 + offset_avg，然后 move_to。但 move_to 可能是直线插值？在 over_goal 中，每次 step 重新计算 ee_target，可能会因为 offset_avg 变化而改变目标，但 move_to 直接返回 action，不是纯位置控制器？我们需要检查 BaseCaP 的 move_to 实现？但用户说不要重写基类，可用接口。我们假设 move_to(p, target, slow) 返回动作，大概是 PD 控制器，有 P 增益。如果 target 改变，动作也会改变，所以是闭环？可能是，但可能因为只重读了 obj 位置，没有重读 goal 位置？目标被遮挡指 goal 可能被物体遮挡，但实际 goal 总是观测？也许在过 goal 时，由于夹爪遮挡，obj 的位置观测噪声大，导致 offset_avg 偏移，最终偏航。当前 offset_avg 用的是 grip - obj 的水平偏移，用来保持物体与夹爪的相对位置，但 ee_target 水平目标 = goal + offset_avg，这实际上假设物体与夹爪的相对水平偏移保持恒定，从而让物体位于 goal 上方。但由于噪声，offset_avg 会抖动，导致目标偏移。
+
+提示说：没有闭环重读位姿，只做一次直线插值。当前 over_goal 有闭环，但可能只在 over_goal 阶段，而运输中途（lift 阶段）没有闭环，直接从 lift_target 到 over_goal 的 ee_target 是一次直线插值？不对，over_goal 每次 step 都调用 move_to，根据当前位置和目标计算动作，所以是闭环。
+
+但是 over_goal 的条件：if self.at(p, ee_target) or self.t >= 12: 进入 place。at 判断末端是否到达目标容差 0.012。如果一直没到达，12步后也会进入 place。place 阶段只设 place_t = goal + [0,0,0.02]，然后 move_to 到 place_t，但没有重读 obj 或 goal？place 阶段也是 move_to 直线，不重读。可能运输途中偏航后，over_goal 只有12步，可能不够纠正偏移，然后 place 阶段直接放置，导致失败。提示：没有闭环重读位姿 / 只做一次直线插值，可能指 over_goal 阶段对目标位置只读取一次？实际上 over_goal 每步重读 goal 和 obj？但 ee_target 使用了 goal，每次 step 都重新计算，所以 goal 也是每步重读。
+
+让我们仔细阅读当前 over_goal 代码：
+```
+if self.phase == "over_goal":
+    self.t += 1
+    self.gripper_cmd = CLOSE
+    # 水平闭环：对夹爪-物体水平偏移做低通滤波，降低单次观测噪声/遮挡造成的目标抖动
+    offset = p["grip"][:2] - p["obj"][:2]
+    if self.t == 1:
+        self.stash["offset_avg"] = offset
+    else:
+        self.stash["offset_avg"] = 0.6 * self.stash["offset_avg"] + 0.4 * offset
+    ee_target = p["grip"].copy()
+    ee_target[:2] = goal[:2] + self.stash["offset_avg"]
+    ee_target[2] = goal[2] + 0.08
+    if self.at(p, ee_target) or self.t >= 12:
+        self.phase, self.t, self.place_t = "place", 0, goal + [0, 0, 0.02]
+    return self.move_to(p, ee_target, slow=0.04)
+```
+
+问题可能：ee_target 基于 goal 和 offset_avg，但 offset_avg 是低通滤波，初始 offset 可能不准确，而且 at(p, ee_target) 判断的是末端是否在 ee_target 容差内，而不是物体是否在 goal 上方。如果 offset_avg 不准确，可能末端到达目标位置但物体偏移了。最终进入 place 后，place_t = goal + [0,0,0.02]，没有考虑物体与夹爪偏移，直接移动末端到 goal 上方，可能因为物体与夹爪偏移导致物体不在 goal 上方。
+
+但 transport_fail 提示：运输途中偏航，目标被遮挡 / 没有闭环重读位姿 / 只做一次直线插值。可能原因是 over_goal 阶段只做了水平闭环，但垂直方向没有？ z 固定 goal[2]+0.08，没有根据 obj 或 grip 调整。运输途中偏航可能是由于抬升过程没有闭环，只根据 grip 初始位置一次性设定 lift_target，然后直线移动，如果受扰动侧向漂移，可能导致偏航。当前 lift 阶段：if self.t == 1: self.lift_target = p["grip"] + [0,0,0.10]; 然后 move_to(p, self.lift_target, slow=0.04)。这是直线插值，没有闭环重读目标位置。提示“只做一次直线插值”可能指 lift 阶段只设定一次目标，没有反馈。
+
+再看 over_goal 阶段，已经用了闭环，但可能还不够。
+
+目标被遮挡：在过 goal 时，夹爪可能遮挡了物体，导致 obj 观测不可靠，所以 offset 可能错误。但我们已经做了低通滤波。可能改进：在 over_goal 阶段，不要依赖 obj 观测来调整 offset，而是直接基于末端与 goal 的水平误差闭环，让末端移动到 goal 上方，因为物体被抓在夹爪中，夹爪闭合时应大概位于物体中心。但当前 offset_avg 可能并不是必要的，如果抓取时物体中心与夹爪中心有偏移，我们需要保持这个偏移。但偏移可能由于噪声导致不可靠。
+
+最小改动：针对 transport_fail，应该改进 over_goal 的闭环，使它在接近 goal 时重新定位，例如使用更精确的 obj 和 goal 位置，或者延长 over_goal 步数，在 place 阶段也加入闭环，或者改变 place 阶段的目标。
+
+但用户说不要同时修多个问题。我们需要从提示中选一个最小改动。提示提到三个可能：目标被遮挡 / 没有闭环重读位姿 / 只做一次直线插值。当前代码已经在 over_goal 有闭环重读位姿，但可能 still not enough。可能“只做一次直线插值”指 lift 阶段抬升没有考虑目标位置，只是一次性设定 lift_target，然后直线到达，导致运输途中偏航。如果是这样，最小改动是修改 lift 阶段，使其在抬升过程中也进行闭环，或者至少设定 lift_target 为当前 obj 上方，而不是 grip 上方？当前 lift 阶段：lift_target = p["grip"] + [0,0,0.10]，然后 move_to。这没有考虑物体位置或目标位置。运输途中偏航可能指的是从抓取位置到目标上方的移动过程中，由于没有参考目标位置，只是向上然后水平移动? 实际控制流是 lift（垂直上升）然后 over_goal（水平+垂直移动）。在 over_goal 阶段有闭环。所以偏航可能发生在 over_goal 阶段，因为 over_goal 的闭环只对 offset 进行滤波，但 ee_target 的水平部分是 goal[:2] + offset_avg，这假设 offset_avg 恒定。然而，如果物体在夹爪中滑动，offset 会改变，但滤波可能跟不上；或者目标被遮挡导致 goal 观测不可靠，但在仿真中 goal 总是可见？也许不是目标被遮挡，而是目标位置在观测中有噪声，而 offset_avg 也有噪声，导致 ee_target 漂移。
+
+我们看当前 over_goal 逻辑：ee_target = p["grip"] 复制当前末端位置，然后将其水平分量设为 goal[:2] + offset_avg，z 设为 goal[2]+0.08。然后 move_to 到 ee_target。由于每次 step 都重新计算，实际上目标是变化的，引起抖动。如果 offset_avg 有噪声，动作会抖动，可能导致机械臂振荡，最终偏航。
+
+一个改进：在 over_goal 阶段，使用更低的增益或更慢的移动，或者增加滤波强度。但用户要求最小改动。
+
+或许最直接的改动：在 over_goal 阶段，不再使用 offset_avg 来补偿物体与夹爪偏移，而是直接基于物体位置与 goal 的误差来调整末端。即，计算 obj 与 goal 的水平误差，然后调整末端水平位置以消除该误差。当前 offset_avg 是 grip - obj，目标是 goal + offset_avg，相当于末端 = goal + (grip - obj)，所以 obj = grip - offset_avg = goal，若 offset 准确，物体到 goal。问题是在噪声下，offset_avg 不准。另一种方式：直接计算误差 e = obj[:2] - goal[:2]，然后让末端朝 -e 方向移动，但末端与物体有偏移，需要补偿。不好。
+
+也许更简单的修复：在 over_goal 阶段，将 offset_avg 的滤波系数调整，或者在进入 over_goal 时重新初始化 offset_avg 为当前 grip-obj，但当前已经是。但可能 t 从 1 开始，如果第一次 offset 由于噪声较大，会持续影响。可以增加更保守的滤波：α 更小，比如 0.2 新观测，0.8 旧观测。当前 0.6 旧 0.4 新，可能仍然太敏感。但这不是大改。
+
+但我认为，提示“只做一次直线插值”更关键：整个 lift 阶段和 place 阶段都是直线插值，没有闭环。特别是 place 阶段，当 over_goal 时间到达 12 步后进入 place，place 是直线移动到 goal 上方 0.02，不重读物体位置。如果 over_goal 阶段由于噪声没对准，place 阶段可能会固定错误位置放置。
+
+所以，最小改动可能是：在 place 阶段加入类似 over_goal 的闭环，或者延长 over_goal 并确保在 place 前物体真的在 goal 上方。但用户说优先修 transport_fail，不修其他。place_offset 是另一个簇（8例），但 transport_fail 和 place_offset 可能有重叠。不过归因假设说优先修 transport_fail，其他簇先不动。
+
+或许针对 transport_fail，当前 over_goal 已经做了水平闭环，但可能因为目标被遮挡，goal 位置不可靠？实际上 goal 位置是观测的一部分，应该始终可得。
+
+重新读失败指标：transport_fail 中 “目标悬空 35/75 | 前20步推移 1.6cm | 终距 23.0cm | 最高持物 3.7cm”。最高持物 3.7cm 表示抓取成功但运输失败，最终距离目标 23cm，说明物体被放在了距离目标很远的地方，可能是在运输过程中掉落了？但 slip 是抓起来又掉了，transport_fail 可能是运输途中偏航导致放置位置错误，但没掉？终距 23cm，可能是物体掉落了或者被放在了错误位置。
+
+“提示: 运输途中偏航: 目标被遮挡 / 没有闭环重读位姿 / 只做一次直线插值”。也许根本原因是 lift 阶段后，机械臂只抬升 0.10，然后 over_goal 水平移动到 goal 上方的过程中，可能碰撞或遮挡，导致 obj 位置观测不可靠，offset_avg 错误，导致末端定位错误。若在 over_goal 阶段改为直接以 obj 位置为反馈，而不用 grip-obj offset，可能会更好？比如，直接计算 obj 与 goal 的水平误差，然后移动末端去减少这个误差，但末端到物体的偏移未知。
+
+或许我们可以禁用 offset_avg，直接让末端移动到 goal 上方，假设物体在夹爪中居中。但抓取时可能未居中，导致放置偏移。但 place_offset 只有 8 例，可能不严重。如果简单去掉 offset_avg，可能会增加 place_offset，但减少 transport_fail？需要权衡。
+
+但用户说只做一处最小改动，针对 transport_fail。根据提示，一个合理的改动是：在 over_goal 阶段，除了水平闭环外，也要对垂直方向进行闭环，或者增加在 over_goal 阶段重新计算目标位置的逻辑，如使用物体当前位置来调整目标。但已经每步重读了 p["obj"]。
+
+让我们看看当前 over_goal 中 ee_target 的 z 是 goal[2]+0.08，没有根据 obj 的 z 进行调整。如果物体在夹爪中位置偏低或偏高，末端在 goal 上方 0.08 可能不合适。但 transport_fail 中终距 23cm，可能不是垂直问题。
+
+另一个可能：over_goal 判断进入 place 的条件是 self.at(p, ee_target) 或 self.t >= 12。at 判断的是末端位置与 ee_target 的欧几里得距离 < 0.012，但 ee_target 是不断变化的，所以可能永远 at 不了，12步后强制进入 place。12步 * 慢速 0.04 的移动增量可能不够从起始位置到目标位置，尤其如果起始位置距离目标很远。所以 over_goal 阶段可能在未到达目标时就进入 place，然后 place 直线移动到 goal 上方但没有足够时间？place 只有 4 步。计算移动距离：transport_fail 前20步推移 1.6cm，可能意味着物体在 20 步内只移动了 1.6cm，很慢。如果 lift 阶段用 slow=0.04，移动速度可能非常慢，导致无法在 50 步内完成。lift 阶段最多 16 步，移动距离 0.10，如果 slow=0.04 意味着动作幅度为 P 增益 * (target - current) * slow？我们不知道 move_to 具体实现。假设 P 增益 K 若干，slow 缩放。但 lift 设置 slow=0.04 可能太慢，导致 16 步后未到达 lift_target，直接进入 over_goal，而 over_goal 起始位置可能还在物品附近，距 goal 很远，12步也不够到达，然后 place 4步也不够，最终失败。这可能是 transport_fail 的原因：移动速度太慢，导致运输未完成。
+
+但提示中“前20步推移 1.6cm” 可能表示在最初 20 步内物体几乎没动，因为 lift 阶段可能太慢。最高持物 3.7cm 表示最高抓取高度只有 3.7cm，说明可能没有真正抬高很多，因为 lift 阶段慢，16 步只升了 0.037m？差不多 3.7cm！因为 slow=0.04 且 P 增益如果为 1，最大每步移动 0.04*误差，误差最初 0.10，所以第一步移动 0.004m=0.4cm，16步可能只能移动几厘米。这直接导致 lift 阶段结束时，末端只上升了约 3.7cm，物体离地很近，然后 over_goal 阶段水平移动到 goal 上方，可能拖动物体在地面滑行，导致偏航和失败。“最高持物 3.7cm” 强烈暗示 lifted height 不足。lift 阶段 slow=0.04 太慢，导致 16 步只提升了 3.7cm。所以一个简单改动：提高 lift 阶段的 slow 参数，或者增加 lift 阶段的步数，或者改变 lift 目标高度。
+
+但是当前升力目标 lift_target = p["grip"] + [0,0,0.10]，在 lift 阶段 t 最多 16 步，slow=0.04。如果 slow 更高，比如 0.2 或 1.0，移动会更快。但用户提到“运输途中偏航: 目标被遮挡 / 没有闭环重读位姿 / 只做一次直线插值”，没有提到速度慢。但最高持物 3.7cm 是一个重要线索。失败簇中 slip 的“最高持物 2.6cm”也类似，说明抓取后抬升高度不足，导致物体容易碰到地面或障碍，导致掉落或偏航。所以 root cause 可能是 lift 阶段太慢，抬升不足。提升 lift 阶段的慢速参数可能是有效的最小改动。
+
+验证：当前 lift 阶段：
+```
+if self.t == 1:
+    self.lift_target = p["grip"] + [0, 0, 0.10]
+if self.at(p, self.lift_target) or self.t >= 16:
+    self.phase, self.t = "over_goal", 0
+return self.move_to(p, self.lift_target, slow=0.04)
+```
+slow=0.04 非常慢。如果 slow=1.0，速度会快很多，可能在更少步数内完成抬升，减少时间。但注意 over_goal 和 place 的 slow 也是 0.04，可能整个运输过程都太慢。但归因假设只改一处，也许应该把 lift 的 slow 改为 1.0 或 0.2。
+
+但提示说“只做一次直线插值”可能指的是 lift 阶段只设一次目标直线移动，没有闭环。但如果我们只是改速度，还是直线插值。不过速度慢可能导致无法在有限步内到达目标，而一旦进入 place 可能时间不够。最直接有效的是提高 lift 的 slow，让机械臂快速抬高，避免在地面拖行。这也可以解释“前20步推移 1.6cm”：前20步中大部分在 lift 和 hover，由于速度慢，物体几乎没动。
+
+让我们计算：假设 move_to 内部类似 action = K * (target - current) * slow，然后 clip。如果 K=1, slow=0.04, 初始误差 0.10, 第一步移动 0.004, 16步大约移动 0.10 的 (1 - (1-0.04)^16) ≈ 0.10 * (1 - 0.52) = 0.048，即 4.8cm。符合最高持物 3.7cm 以下？差不多。如果 slow=0.2, 16步移动 0.10 * (1 - 0.8^16)=0.10*(1-0.028)=0.097，几乎到达。所以提高 slow 可以显著改善。
+
+因此，最小改动可能是将 lift 阶段的 slow=0.04 改为 slow=0.2 或 1.0。但也要注意不能太快导致滑落。slip 簇提示“运输速度过快”可能因为速度太快导致物体掉落，但那是另一个簇，当前归因说优先修 transport_fail，暂不管 slip。但如果我们提高整体速度，可能增加 slip。但只改 lift 阶段，其他阶段保持慢，也许可以。lift 阶段只是垂直抬升，速度稍快应该不会导致水平方向滑落，因为垂直运动夹爪夹持力足够。slip 的运输速度过快可能指 over_goal 水平移动过快，而 lift 只是垂直。
+
+但用户提示“已经试过、被判定为无效或有害的改动（无）”，所以我们没有试过任何改动。我们可以尝试提高 lift 速度。但需要小心：如果太快，可能导致物体在抬升过程中掉落？但垂直抬升产生的惯性可能不会导致水平滑动，夹爪闭合应该足够。可以适当提高，比如从 0.04 到 0.2。
+
+另一个可能：在 lift 阶段，目标高度 0.10 可能不够，应当更高，比如 0.15 或 0.20，以离开桌面和其他障碍。但当前最高持物 3.7cm，即使目标 0.10，如果速度够快可以达到 0.10，足以避免拖行。所以 height 0.10 可能够，问题主要是速度。
+
+检查 over_goal 阶段的时间限制：12 步，slow=0.04，移动距离可能也不够。假如 over_goal 起始位置距离 goal 水平 20cm，12 步 slow=0.04 可能只能移动几厘米，导致无法到达 goal 上方。transport_fail 终距 23cm 可能正是因为 over_goal 时间不够，没有到达目标就进入 place，place 又只有 4 步，最终放置位置偏移。所以除了 lift 速度，over_goal 也可能需要更长时间或更快速度。但提示说“闭环重读位姿/只做一次直线插值”，可能指 over_goal 的 12 步时间太短，导致没来得及闭环。延长 over_goal 时间可能有效。
+
+但根据最高持物 3.7cm，lift 不足是主要问题。如果我们提高 lift 速度，让物体充分抬高，后续 over_goal 的水平移动不会拖地，可能减少偏航。而且 lift 快了之后，剩余步数更多，可能 over_goal 也能更从容。
+
+所以我认为一个合理的最小改动是：将 lift 阶段的 slow 参数从 0.04 改为 0.2（或更高），以快速提升物体，避免地面拖行导致的偏航。同时，这不会改变控制流程，只调整一个数值，符合“一处最小改动”。另外，也考虑将 over_goal 的 slow 适当提高？但那样可能增加 slip。我们选择只改 lift 的 slow。
+
+为了稳健，我们可以将 lift 的 slow 改为 0.2。我们还需要考虑 lift 阶段的 t >= 16 条件：如果速度足够快，可能在 16 步内到达，然后进入 over_goal，这样 over_goal 有更多步数。如果 16 步不够到达，仍然进入 over_goal，但此时高度可能仍然不够。如果 slow 0.2，16 步足够到达。
+
+还有其他潜在问题：over_goal 阶段如果 offset_avg 不准确，可能将机械臂引导到错误位置。但如果我们先修 lift 高度，成功可能提高。
+
+为了遵循“一处最小改动”，我决定只修改 lift 阶段的 slow 参数。但用户要求输出完整类，并说明一句话。
+
+现在写完整类，在 lift 阶段 slow 改为 0.2（或 1.0）。选多少？如果 slow 太大，可能每一步动作过大，导致超调或振荡，但机械臂有 P 增益限制。观察其他阶段 slow=0.04，说明设计者故意用慢速，可能为了避免滑落。但 lift 是垂直，可以稍快。我们选 0.2，这样速度提高 5 倍，16 步能到达。也可以选 0.5 或 1.0，但 0.2 较安全。根据失败簇提示“运输途中偏航: 目标被遮挡 / 没有闭环重读位姿 / 只做一次直线插值”，似乎没有直接指向速度，但最高持物暗示抬升不足。用 0.2 可以明显改善且不至于剧烈。
+
+或许还可以修改 lift 目标高度从 0.10 到 0.15，但这是更大的改动。只改 slow 数值。
+
+现在输出代码块，包含类 Gen，修改 lift 阶段 slow=0.04 改为 slow=0.2。其他不变。
+
+我们还需要确保 self.t 等如常。我们只改变 return self.move_to(p, self.lift_target, slow=0.04) 为 slow=0.2。添加注释说明修改。
+
+另外，在类文档字符串说明：针对 transport_fail 中 lift 阶段速度过慢导致抬升不足、运输拖地偏航，提高 lift 速度。
+
+这样是单一最小改动。
+
+但等等：当前 over_goal 阶段也使用 slow=0.04，可能也不够快。但我们只改 lift。如果 lift 快了但 over_goal 仍然慢，可能时间不够。但 lift 达到目标后，over_goal 有 12 步 slow=0.04，水平移动可能仍不足。但 over_goal 的目标是 goal 上方，如果 lift 从物体上方直接上升，水平位置可能就在物体上方，而 goal 可能与物体有一定距离。从 lift 到 over_goal 的水平距离未知，但可能不远。而且 over_goal 阶段有闭环，可以逐步逼近。12 步可能仍然不够，但也许因为 lift 未完成导致 over_goal 起始位置太低，移动不有效。比如此时机械臂可能接近地面，水平移动会碰到地面，导致无法有效。所以 lift 改进可能减少地面干涉，提高 over_goal 效率。
+
+所以这个改动有道理。
+
+最终输出：
+
+```python
+import numpy as np
+from cap_policies import BaseCaP, held, OPEN, CLOSE
+
+class Gen(BaseCaP):
+    """针对 transport_fail：提升 lift 阶段速度，使物体尽快脱离桌面，避免运输途中拖地偏航。"""
+    def step(self, p, info, step):
+        obj0 = self.stash.setdefault("obj0", p["obj"].copy())
+        goal = p["goal"]
+
+        if self.phase == "init":
+            self.phase, self.t, self.hover = "hover", 0, obj0 + [0, 0, 0.10]
+
+        if self.phase == "hover":
+            self.t += 1
+            self.gripper_cmd = OPEN
+            if self.at(p, self.hover) or self.t >= 12:
+                self.phase, self.t, self.target = "descend", 0, obj0 + [0, 0, 0.02]
+            return self.move_to(p, self.hover)
+
+        if self.phase == "descend":
+            self.t += 1
+            self.gripper_cmd = OPEN
+            if self.t >= 5:
+                self.phase, self.t = "close", 0
+            return self.move_to(p, self.target)
+
+        if self.phase == "close":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if held(p):
+                self.stash["held_count"] = self.stash.get("held_count", 0) + 1
+            else:
+                self.stash["held_count"] = max(0, self.stash.get("held_count", 0) - 1)
+            if self.stash["held_count"] >= 10 or self.t >= 20:
+                self.phase, self.t = "lift", 0
+            return np.array([0, 0, 0, CLOSE])
+
+        if self.phase == "lift":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if self.t == 1:
+                self.lift_target = p["grip"] + [0, 0, 0.10]
+            if self.at(p, self.lift_target) or self.t >= 16:
+                self.phase, self.t = "over_goal", 0
+            return self.move_to(p, self.lift_target, slow=0.2)  # 改动：0.04 -> 0.2
+
+        if self.phase == "over_goal":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            offset = p["grip"][:2] - p["obj"][:2]
+            if self.t == 1:
+                self.stash["offset_avg"] = offset
+            else:
+                self.stash["offset_avg"] = 0.6 * self.stash["offset_avg"] + 0.4 * offset
+            ee_target = p["grip"].copy()
+            ee_target[:2] = goal[:2] + self.stash["offset_avg"]
+            ee_target[2] = goal[2] + 0.08
+            if self.at(p, ee_target) or self.t >= 12:
+                self.phase, self.t, self.place_t = "place", 0, goal + [0, 0, 0.02]
+            return self.move_to(p, ee_target, slow=0.04)
+
+        if self.phase == "place":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if self.t >= 4:
+                self.phase, self.t = "open", 0
+            return self.move_to(p, self.place_t)
+
+        if self.phase == "open":
+            self.t += 1
+            self.gripper_cmd = OPEN
+            return np.array([0, 0, 0, OPEN])
+
+        self.gripper_cmd = OPEN
+        return np.array([0, 0, 0, OPEN])
+```
+
+注意 place 阶段 move_to 没有 slow 参数，默认 slow=1.0。原来代码可能 place 用默认速度。但我们保持原样。
+
+检查硬性约束：返回长度4 np.ndarray，有有限值。所有返回值来自 move_to 或 np.array，均有有限。
+
+现在，输出代码块。
+## content (len=2849)
+```python
+import numpy as np
+from cap_policies import BaseCaP, held, OPEN, CLOSE
+
+class Gen(BaseCaP):
+    """针对 transport_fail：提升 lift 阶段速度，使物体尽快脱离桌面，避免运输途中拖地偏航。"""
+    def step(self, p, info, step):
+        obj0 = self.stash.setdefault("obj0", p["obj"].copy())
+        goal = p["goal"]
+
+        if self.phase == "init":
+            self.phase, self.t, self.hover = "hover", 0, obj0 + [0, 0, 0.10]
+
+        if self.phase == "hover":
+            self.t += 1
+            self.gripper_cmd = OPEN
+            if self.at(p, self.hover) or self.t >= 12:
+                self.phase, self.t, self.target = "descend", 0, obj0 + [0, 0, 0.02]
+            return self.move_to(p, self.hover)
+
+        if self.phase == "descend":
+            self.t += 1
+            self.gripper_cmd = OPEN
+            if self.t >= 5:
+                self.phase, self.t = "close", 0
+            return self.move_to(p, self.target)
+
+        if self.phase == "close":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if held(p):
+                self.stash["held_count"] = self.stash.get("held_count", 0) + 1
+            else:
+                self.stash["held_count"] = max(0, self.stash.get("held_count", 0) - 1)
+            if self.stash["held_count"] >= 10 or self.t >= 20:
+                self.phase, self.t = "lift", 0
+            return np.array([0, 0, 0, CLOSE])
+
+        if self.phase == "lift":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if self.t == 1:
+                self.lift_target = p["grip"] + [0, 0, 0.10]
+            if self.at(p, self.lift_target) or self.t >= 16:
+                self.phase, self.t = "over_goal", 0
+            return self.move_to(p, self.lift_target, slow=0.2)  # 改动：0.04 -> 0.2
+
+        if self.phase == "over_goal":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            offset = p["grip"][:2] - p["obj"][:2]
+            if self.t == 1:
+                self.stash["offset_avg"] = offset
+            else:
+                self.stash["offset_avg"] = 0.6 * self.stash["offset_avg"] + 0.4 * offset
+            ee_target = p["grip"].copy()
+            ee_target[:2] = goal[:2] + self.stash["offset_avg"]
+            ee_target[2] = goal[2] + 0.08
+            if self.at(p, ee_target) or self.t >= 12:
+                self.phase, self.t, self.place_t = "place", 0, goal + [0, 0, 0.02]
+            return self.move_to(p, ee_target, slow=0.04)
+
+        if self.phase == "place":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if self.t >= 4:
+                self.phase, self.t = "open", 0
+            return self.move_to(p, self.place_t)
+
+        if self.phase == "open":
+            self.t += 1
+            self.gripper_cmd = OPEN
+            return np.array([0, 0, 0, OPEN])
+
+        self.gripper_cmd = OPEN
+        return np.array([0, 0, 0, OPEN])
+```

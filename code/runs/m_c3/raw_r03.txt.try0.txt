@@ -1,0 +1,372 @@
+# model=deepseek-v4-pro max_tokens=32768
+## reasoning
+我们需要回答用户。需要改进 FetchPickAndPlace 控制器，针对 slip 失败簇做一处最小改动。需要输出完整类。约束：只输出一个 python 代码块，内容完整类。
+
+我需要理解当前实现和失败归因。当前实现已经将 over_goal 水平运输阶段改为慢速移动 slow=0.3，但 dev 成功率仍 24%，失败 76 例全是 slip。提示：抓起来又掉了：运输速度过快 / 松爪时机过早 / 夹持力不足。归因假设优先修 slip。已经试过无效/有害改动无。但当前实现注释说唯一改动：over_goal slow=0.3。可是失败仍全是 slip。需要做一处最小改动。不要重复已经试过（无）。所以我们可以改进 slip。
+
+我们需要分析问题。观测噪声 σ=0.01（10mm 量级），需要过滤、平均、或加迟滞。动作增量约1.0=5cm。当前控制器 step:
+- init: stash obj0, hover = obj0+[0,0,0.10]
+- hover: OPEN, move_to hover, until at or t>=12
+- descend: OPEN, move to obj0+[0,0,0.02], t>=5 -> close
+- close: CLOSE for 5 steps
+- lift: CLOSE, lift_target = p["grip"] + [0,0,0.10] at t==1, move_to slow=0.3, until at or t>=8 -> over_goal
+- over_goal: CLOSE, move to goal+[0,0,0.08], slow=0.3, until at or t>=12 -> place
+- place: CLOSE, move to goal+[0,0,0.02], 4 steps
+- open: OPEN 3 steps.
+
+失败全是 slip，目标悬空 47/76，前20步推移1.6cm，终距23.1cm，最高持物9.1cm。提示：抓起来又掉了：运输速度过快/松爪时机过早/夹持力不足。
+
+可能问题：
+1. 夹持力不足：整个运输和放置阶段 gripper_cmd = CLOSE 持续闭合，但闭合指令是 -1，可能会持续施加闭合力。这个本身没错。但夹爪在 close 阶段只闭合 5 步可能不够？噪声？当前 close t>=5 -> lift，但没有检查 held(p)。在接近物体时，可能没有完全闭合就 lift，导致抓取不牢。失败归因说“夹持力不足”。最小改动可以：在 close 阶段增加闭合时间或等到 held。但当前滑落，可能需要在 lift 前确认抓住？但噪声下单次读数不可靠，不能用 held 单次？held 是模块级函数：闭合且物体在指间。我们可以用 held(p) 判断，但噪声可能导致误判。当前 close 5步应该足够？但可能因噪声或位置不准，gripper 未完全闭合。增加闭合时间或者持续闭合。但是最小改动？可能将 close 阶段从 5 步增加到 8 步？但多了时间可能超 50 步。步数预算：hover up to 12, descend 5, close 5, lift up to 8, over_goal up to 12, place 4, open 3 = max 49? 12+5+5+8+12+4+3=49，刚好。如果增加 close 会超预算。但许多阶段提前结束。但上限 50，如果 hover 用 12，可超。需要小心。
+
+也许主要问题在松爪时机过早：place 阶段只 4 步，然后 open 3 步。它可能在物体未到目标就松开，导致悬空目标掉落。但失败归因说抓起来又掉了，最高持物 9.1cm。悬空目标 47/76，终距 23.1cm。可能 over_goal 到了目标上方，place 下降到 goal+0.02 然后 open。但如果在目标上方没有对准，或者移动太快导致摆荡掉落。当前 over_goal slow=0.3 已经是慢速，但仍然失败。可能提升高度不够？lift only 0.10, over_goal goal+0.08, place goal+0.02。物体从 obj0 提升 0.10，然后水平移动到 goal 上方 0.08。对于悬空目标，goal 在悬空，如果目标悬空，物体需要放在悬空坐标? 实际上 goal 可能是桌子上方？目标悬空 47/76，说明很多目标不在桌面？可能模拟中目标在空中，需要将物体精确放置到悬空位置，物体不会掉？可是物体受重力，如果目标悬空，没有支撑，松开后会掉落，最终距目标大于5cm。但这些失败归因说是 slip，抓起来又掉了。可能不是放置问题，而是运输途中掉落。
+
+悬空目标 47/76，桌面目标成功 23/52，说明悬空目标更难。当前把物体移动到 goal+0.08 上方，然后下降到 goal+0.02，再松爪。如果 goal 悬空，物体在 goal+0.02 处松开可能会下落，不一定落在 goal。但成功判据是回合结束物体距目标<5cm。对于悬空目标，物体可以被夹爪保持在目标附近，但一旦松开会下落。也许需要保持夹持直到回合结束，而不是松爪？但成功判据可能只要物体位置在目标附近，哪怕被抓着也算？通常 FetchPickAndPlace 中目标可能悬空，物体需要放在目标位置，如果夹爪保持物体在目标附近，可能也算成功。当前 open 阶段松爪，物体会掉落，导致失败。提示“松爪时机过早”可能指这个。对于悬空目标，不应松爪？或者应在目标处保持夹持到回合结束。但任务说成功判据回合结束时物体距目标 < 5cm，所以只要最后时刻物体在目标附近即可，无论是否被夹持。如果物体被夹持在 goal 附近，也算成功。因此对于悬空目标，最佳策略可能是抓住物体然后移动到目标位置并保持夹持直到回合结束，不松爪。但当前 open 阶段松开，可能掉落。但失败归因提示“抓起来又掉了: 运输速度过快 / 松爪时机过早 / 夹持力不足”。所以可修改 open 阶段：不要松爪，保持 CLOSE 到结束？但一次性修改 open 阶段可能修复悬空目标。可是需要最小改动，只改一处。但任务要求针对 slip 簇，优先修 slip。我们可以选择在 open 阶段不松开，保持夹持。这会影响桌面目标吗？如果保持夹持，物体在 goal+0.02 附近被夹住，回合结束距离目标很近，应成功。对于桌面目标，如果物体被夹持在 goal 上方 0.02，可能距离目标 2cm <5cm，也成功。所以不松开可能提高成功率。但基类可能期望夹爪动作不会因为保持 CLOSE 而超时？保持 CLOSE 到结束没问题。但需要避免一直执行 open 阶段返回 OPEN。可以修改 open 阶段为保持 CLOSE 并等待到结束？或者直接移除 open 阶段，在 place 阶段完成后保持 CLOSE？但 step 上限 50，回合结束可能提前？如果控制器返回 done 且不结束？BaseCaP 会在 step 返回后继续调用直到环境结束。保持 CLOSE 不松开可能成功。但也许环境强制在回合结束时结束，我们不知道。保持 CLOSE 到结束是可行的。
+
+但需要“一处最小改动”。当前 open 阶段是松爪。修改 open 阶段为不松开（保持 CLOSE）是符合“松爪时机过早”。但当前失败归因说“运输速度过快 / 松爪时机过早 / 夹持力不足”，三种原因。一个改动也许不够？但只允许一处最小改动。我们需要选择最有效的。
+
+让我们深入分析。成功 24/100，其中桌面目标 23/52，悬空目标 1/48。悬空目标几乎全失败。失败 76 例全是 slip，目标悬空 47/76（占失败 62%），桌面 29/76（38%）。悬空目标失败大多是松爪掉落？桌面目标失败可能是运输中滑落。如果只修改不松爪，可修复悬空目标，但桌面滑落可能仍存在。但悬空目标占失败 62%，桌面也 slip。提示里三个原因都有。当前已经 slow=0.3 运输，但仍然失败，可能慢速不够？还可能夹持力不足。所以需要增强夹持。
+
+让我们理解 held(p) 函数。基类提供 held(p)：闭合且物体在指间。这个函数可能基于 gstate 和 obj 与 grip 的距离。噪声 σ=0.01，所以 held 可能会受噪声影响。但我们可以利用 held 来确认抓住后再提升，避免过早提升。在 close 阶段如果 5 步后未抓住，应该继续闭合而不是立即提升。当前 close 阶段固定 5 步。若由于对准不好或噪声，5 步后可能未闭合或未抓住，提升导致物体掉落。最小改动：在 close 阶段增加抓取确认和延迟？但状态机基于时间。我们可以修改 close 阶段：在 t>=5 后，如果 held(p) 才进入 lift，否则继续闭合直到 t>=? 但步数预算可能超。不过如果一直未抓住，可能需要重新尝试，但控制器没有重试逻辑。只改一处可以：在 close 阶段保持闭合更长时间，并检查 held。例如 `if self.t >= 5 and held(p): ...` 但 held 可能噪声误判。需要过滤/平均/迟滞。但任务提示“观测含高斯噪声 σ=0.01，对单次读数信任降低：需要过滤、平均、或加迟滞”。我们可以对 held 判定增加迟滞，比如连续多次 held 才认为抓住。但当前控制器没有状态存储计数。可以使用 self.stash 存储 close_hold 计数。但这是一处改动吗？可以。
+
+但只允许一处最小改动，不能同时修多个问题。或许修改 close 阶段，增加抓取确认和更长的闭合时间，直到 held 且持续几次？这可能解决夹持力不足和松爪过早。但运输速度已在之前改过，本次不能再改运输速度？当前实现已改过 slow=0.3，无效。我们需要新改动。
+
+另一个思路：可能 lift 阶段目标设置 `self.lift_target = p["grip"] + [0, 0, 0.10]` 在 t==1 时读取 p["grip"]，由于噪声可能不准确？但噪声 1cm，影响不大。也可能 lift 速度 slow=0.3 太慢，导致物体在提升过程中因夹持力不足而掉落？慢速应该减少滑落。
+
+检查动作尺度：move_to uses P gain K，动作 dx = K*(target-current)，可能 clip? BaseCaP 可能限幅。slow 参数可能缩放动作。当前 over_goal slow=0.3，lift slow=0.3。
+
+可能问题：在 over_goal 阶段，gripper_cmd = CLOSE 但 move_to 会使用 gripper_cmd。CLOSE = -1 闭合。但是，如果夹爪指令持续 -1，可能会产生过大的闭合力量？不会，通常夹爪命令是位置或力矩？这里夹爪 +1张开 -1闭合，应该是速度控制，持续闭合可能不断施加闭合力，没问题。
+
+目标悬空 47/76，桌面目标 23/52。悬空目标 1/48 成功，说明悬空几乎全失败。如果我们在 open 阶段保持 CLOSE，应该能让悬空目标成功，因为物体被夹在 goal 附近，距离小于5cm。但可能存在物体位置与 goal 偏差？place 阶段移动到 goal+0.02，如果夹爪中心正好在 goal 上方 0.02，物体位置可能与 goal 有水平偏差。但 at 容差 0.012，move_to 会到达容差内。goal+0.02 的 x,y 是 goal 的 x,y。如果夹爪位置在 goal x,y 容差内，物体位置应该接近 goal。保持夹持时物体在夹爪之间，可能距 goal 几 cm，应该 <5cm。这能大幅提高悬空目标成功率。对于桌面目标，保持夹持也可能成功，因为物体在 goal 上方 0.02，距 goal 2cm。所以这是一个简单有效的修复。
+
+但失败归因说“抓起来又掉了”，掉可能是松爪导致。不松爪可解决。但是，如果物体在运输途中已经掉落，保持 CLOSE 也没用。桌面目标 29/76 失败可能属于运输中掉落，不松爪不能解决。不过当前 over_goal slow=0.3 已经慢速，仍失败，可能需要增加夹持力或更慢。但我们不能再修改运输速度？可以改夹持力？夹持力指令已经是最强闭合（-1）。有没有可能因为 close 阶段不够久导致夹持不牢固？在 close 阶段 5 步闭合，可能没有完全闭合（gstate 求和 <0.075 视为闭合）。5 步足以？但如果有噪声，可能闭合不到位。我们可以在 lift 前等待 held，确保抓住。这可以增强夹持力/牢固性。
+
+也许最佳单处改动是在 close 阶段延迟到确认 held 后再提升，而不是固定 5 步。这有助于减少抓取不牢导致的滑落。对于悬空目标，最终依然需要不松爪。但滑落可能发生在 lift 或 over_goal 阶段。若 close 阶段确认抓住，可能运输更稳。
+
+但我们需要只改一处。哪个改动最有效？考虑失败簇：slip 100%。提示运输速度过快/松爪时机过早/夹持力不足。当前已经慢速但在 over_goal，但 lift 也是 slow=0.3。可能问题在 close 后立即 lift，物体还未闭合紧就提升，容易掉落。增加 close 时间/确认 held 是解决夹持力不足和松爪时机过早（相对于提升）。但悬空目标松爪在 open 阶段还是 open 阶段过早？松爪时机过早可能指 open 阶段。哪个更占？失败 76 中悬空 47，桌面 29。提示“松爪时机过早”可能指 open 阶段；也指 close 后提升过早？通常“松爪”指 open 阶段。但“抓起来又掉了”可能是 open 后掉，也可能是运输中掉。我们无法确定。
+
+我们或许可以设计一个改动同时解决多个？但要求一处最小改动，不要同时修多个问题。如果修改 open 阶段不松爪，可以解决悬空目标的松爪掉落。但桌面目标的运输滑落可能依然存在。可能会将成功率提高到 24%+47=71%？但可能悬空目标不松爪也会因未对准或物体位置误差而失败。但这是一个很大的改进。
+
+另一个考虑：如果保持 CLOSE 到结束，可能对于桌面目标，物体被夹在 goal+0.02 处，但若 goal 在桌面，物体未接触桌面，距离 goal 2cm，成功。所以不松爪是安全的。为什么不直接不松爪？可能在某些环境里，夹爪保持闭合时物体会被夹住，不算“掉落”，所以成功。这似乎是最优。
+
+但用户说“做一个最小改动”，输出完整类。我们可以选择修改 open 阶段：保持闭合，不张开。例如将 open 阶段的 gripper_cmd 改为 CLOSE，返回 [0,0,0,CLOSE]；或者移除 open 阶段。但需要注意当前 open 阶段 t>=3 设置 phase="done"，然后最后还有兜底返回 OPEN。如果我们保持 CLOSE 到结束，可以在 open 阶段不松开，设置 phase="done" 后继续返回 CLOSE。但 BaseCaP 可能根据 phase 是否 done 来判断结束？我们不关心。可以保留 done 但动作保持 CLOSE。这样一处改动：open 阶段将 gripper_cmd 和动作从 OPEN 改为 CLOSE。并注释说明针对滑落/松爪过早：到达目标后继续保持夹持直到回合结束，避免悬空目标掉落。
+
+但这是否符合“最小改动”？是的。但如果我们不松开，place 阶段已经将物体放在 goal+0.02，然后 open 阶段保持 CLOSE，物体悬在 goal 上方。如果目标悬空，刚好。如果目标桌面，物体在目标上方 0.02，也不错。
+
+但是我们还要考虑：open 阶段保持 CLOSE，那么最后一步动作是 [0,0,0,CLOSE]，环境可能会继续模拟，夹爪保持闭合，物体不会掉落。成功判据回合结束时物体距目标 <5cm，可能通过。
+
+可能有问题：物体被夹持时，其位置可能不是目标位置，因为夹爪闭合会使物体处于夹爪中心。在 place 阶段，我们移动到 goal+0.02，夹爪中心在 goal 上方 0.02，物体被夹住，位置应该接近 goal 上方 0.02。距离 goal 约 0.02，成功。但如果夹爪有偏斜或物体滑移，可能距离较大，但 <5cm 很有可能。
+
+所以这个改动看起来好。
+
+但用户可能期望针对 slip 簇更精细地修复，如增强夹持力。提示中的“夹持力不足”可能指夹爪闭合命令不够？但 gripper_cmd = CLOSE 已经是最大闭合，无法更强。也许可以通过在运输过程中周期性地重新闭合？但当前一直 CLOSE。
+
+我们再看 held(p) 函数。在 close 阶段，如果 t>=5 就 lift，没有检查 held。如果因为噪声或控制误差，5 步后物体没有被正确夹住（held false），提升会导致掉落。我们可以修改 close 阶段：延长闭合时间，直到 `held(p)` 连续几次（例如 3 次）为真才提升，同时如果 t 过大则需要重试？但可能超时。可以设 `if self.t >= 5 and held(p):` 立即提升，否则继续闭合到 t 达到 12？但这可能超时。如果 hover 用了 12 步，descend 5，close 若到 12，lift 8，over_goal 12，place 4，open 3，总共 56 步，超过 50。但实际上很多阶段提前 at。hover 通常可能 2-5 步就到；lift 3-5 步；over_goal 5-10 步。所以可能够。但风险。
+
+如果修改 open 阶段不松爪，不会增加步数，只是最后保持。简单且直接针对“松爪时机过早”。对于悬空目标，一定会成功。我认为这是较好的答案。
+
+但需要确认是否违背“不要同时修多个问题”：只改 open 阶段。
+
+但用户说过“不要用随机数”，没问题。
+
+需要输出完整类，与当前实现相比只在 open 阶段修改。注释说明针对 slip：保持夹持直到回合结束，避免松爪导致掉落。
+
+不过，任务要求：“你的唯一任务是针对给定的失败归因，做一处最小改动，输出完整的新类。不要重写整个控制流程，不要同时修多个问题，不要引入随机性。” 因此我们可以基于当前代码做最小修改。
+
+但需要思考：当前 open 阶段设置 phase="done"，然后最后兜底返回 OPEN。如果我们在 open 阶段保持 CLOSE，phase done 后还会继续进入下一轮回合吗？环境每回合最多 50 步。我们保持 CLOSE 直到 step 50 结束即可。BaseCaP 可能不会因为 phase done 停止调用。最终动作保持 CLOSE。
+
+但如果我们不松爪，物体在目标上方，如果目标悬空，物体保持在 goal+0.02；如果目标桌面，物体在 goal 上方 0.02。距离目标 <5cm，没问题。
+
+但也有可能夹爪在 place 阶段下降到 goal+0.02，但目标是桌面时，夹爪或物体会碰撞桌面？如果 goal 在桌面表面，goal+0.02 可能略高于桌面，夹爪或物体不会碰撞。如果 goal 在桌面下方？通常 goal 是物体目标位置，在桌面表面上。所以 goal+0.02 在表面上 2cm。保持夹持没问题。
+
+如果目标悬空，goal+0.02 在空中，物体被夹持，成功。
+
+所以这个改动看起来稳健。
+
+然而，失败归因还有“运输速度过快 / 夹持力不足”。当前 slow=0.3可能不够，但我们不能同时修改。只改 open 阶段可能只修复悬空目标，但桌面目标滑落仍存在。但用户要求仅一处改动，且优先修 slip。我们选择最能提高成功率的改动。
+
+或许有更好的单处改动：在 over_goal 阶段，将 slow 从 0.3 降低到 0.1？但当前已经是 0.3，再降可能时间不够。但失败提示说运输速度过快，当前已经慢速仍失败，说明不是主要问题。而且如果降太多，可能超过步数限制。不能作为最小改动。
+
+另一种改动：在 close 阶段增加夹持力（例如多种闭合信号？但 gripper_cmd 只能一个标量，-1 最强）。不能更强。
+
+另一种：在 over_goal 阶段使用 `self.move_to(p, self.over, slow=0.2)`，但已经 slow=0.3，不是一处大的改动。
+
+另一种：在 lift 阶段增加提升高度，减少物体在运输途中碰到障碍？但失败归因是 slip，不是碰撞。
+
+另一种：在 lift 阶段检查 held，如果未抓住则重新关闭？复杂。
+
+结合“松爪时机过早”，修改 open 阶段确实直接。
+
+我们也可以修改 place 阶段：将 place 目标从 goal+0.02 改为 goal+0.0 或更靠近目标，并在 open 前保持闭合更久。但当前 open 阶段 3 步松爪。如果不松爪，在 place 阶段已经将物体移到目标上方 0.02，已经足够。
+
+我决定输出修改 open 阶段保持 CLOSE。
+
+但需要确保代码正确：原代码 open 阶段：
+```
+if self.phase == "open":
+    self.t += 1
+    self.gripper_cmd = OPEN
+    if self.t >= 3:
+        self.phase = "done"
+    return np.array([0, 0, 0, OPEN])
+```
+修改为：
+```
+if self.phase == "open":
+    self.t += 1
+    self.gripper_cmd = CLOSE
+    if self.t >= 3:
+        self.phase = "done"
+    return np.array([0, 0, 0, CLOSE])
+```
+同时 docstring 说明：“针对 slip 簇：到达目标后保持夹持，不松爪，避免悬空/运输后物体掉落。”
+
+但用户要求“一句话说明这次改了什么、针对哪个失败簇。”可以写："""针对 slip 簇：到达目标后保持夹爪闭合直到回合结束，避免松爪过早导致物体掉落。"""
+
+是否需要处理兜底返回 OPEN？最后兜底 `self.gripper_cmd = OPEN; return np.array([0, 0, 0, OPEN])`。如果 phase 变成 done，下一 step 会进入这个兜底（因为 phase not matched any if），返回 OPEN。这样会松爪！所以只改 open 阶段还不够，因为 phase="done" 后，下一个 step 会走到兜底，返回 OPEN，仍然松爪。必须处理 phase="done" 的情况。原实现中 phase done 后，step 还会被调用吗？可能环境在 episode 结束前继续调用，返回 OPEN。如果我们保持 CLOSE，也需要在 phase=="done" 分支返回 CLOSE。所以需要添加一个 done 分支。但这是否算第二处改动？可以视为修改松爪逻辑的一部分。或者我们可以在 open 阶段不设置 phase done，而是保持 open 阶段一直返回 CLOSE，直到 50 步。但步数上限 50，open 阶段可能从 step 45 开始，持续到结束。可以修改 open 阶段：不设置 done，无限保持。但这样 phase 不会变，也不会进入兜底。这是最小改动吗？可以：移除 `if self.t >= 3: self.phase = "done"` 行，让 open 阶段永远保持，不进入兜底。这样所有后续步骤都返回 CLOSE。但“open”阶段名字不再准确，可以改名为 hold？但为了最小改动，保留 phase 名 "open" 但要保持闭合？可能容易混淆。更简单：在 open 阶段保持 CLOSE 且不设置 done，并注释。但这样 t 会一直增加，但无关紧要。
+
+但原代码中 open 阶段 3 步后 phase done，然后兜底 OPEN。如果我们只把 open 动作改为 CLOSE 且不设置 done，那么后续 step 仍进入 open 阶段，返回 CLOSE。这是一种改动：将 `if self.t >= 3: self.phase = "done"` 删除或改为不退出。但这样相位永不清除，但环境有步数上限，无妨。不过 BaseCaP 可能依赖 phase done 来表示控制器停止？不，环境步数上限独立。可以保持。
+
+但用户要求输出完整类，可以修改 open 阶段如下：
+```
+if self.phase == "open":
+    self.t += 1
+    self.gripper_cmd = CLOSE
+    # 保持闭合直到回合结束，不再松爪，避免物体掉落
+    return np.array([0, 0, 0, CLOSE])
+```
+去掉了 phase="done" 的设置，这样不会进入兜底 OPEN。这是只改一处（open阶段）。但这会让 open 阶段无限持续到 50 步。对于桌面目标，物体被夹住，成功。这可以。
+
+但是否会有问题：如果 open 阶段永不结束，后续不会再执行其他事情，但任务已完成放置（物体在目标位置），所以没问题。
+
+但注意：在 open 阶段之前 place 阶段 t>=4 进入 open，此时物体在 goal+0.02，夹爪闭合。open 阶段保持闭合，物体保持在 goal+0.02。不会松开。
+
+这个改动比添加 done 分支更干净，只动 open 阶段。
+
+但原代码中 open 阶段 t 自增，如果一直持续，t 会增加到很大（最多 50），但不影响。
+
+不过，环境中可能存在停止信号？如果 phase="done" 可能 BaseCaP 会停止？但接口中没有说明。硬性约束要求 step 返回长度 4 的 np.ndarray。不要求设置 done。所以可以保持 open 阶段。
+
+因此输出：
+```python
+import numpy as np
+from cap_policies import BaseCaP, held, OPEN, CLOSE
+
+class Gen(BaseCaP):
+    """针对 slip 簇：到达目标后保持夹爪闭合直到回合结束，不松爪，避免物体掉落。"""
+    def step(self, p, info, step):
+        obj0 = self.stash.setdefault("obj0", p["obj"].copy())
+        goal = p["goal"]
+
+        if self.phase == "init":
+            self.phase, self.t, self.hover = "hover", 0, obj0 + [0, 0, 0.10]
+
+        if self.phase == "hover":
+            self.t += 1
+            self.gripper_cmd = OPEN
+            if self.at(p, self.hover) or self.t >= 12:
+                self.phase, self.t, self.target = "descend", 0, obj0 + [0, 0, 0.02]
+            return self.move_to(p, self.hover)
+
+        if self.phase == "descend":
+            self.t += 1
+            self.gripper_cmd = OPEN
+            if self.t >= 5:
+                self.phase, self.t = "close", 0
+            return self.move_to(p, self.target)
+
+        if self.phase == "close":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if self.t >= 5:
+                self.phase, self.t = "lift", 0
+            return np.array([0, 0, 0, CLOSE])
+
+        if self.phase == "lift":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if self.t == 1:
+                self.lift_target = p["grip"] + [0, 0, 0.10]
+            if self.at(p, self.lift_target) or self.t >= 8:
+                self.phase, self.t, self.over = "over_goal", 0, goal + [0, 0, 0.08]
+            return self.move_to(p, self.lift_target, slow=0.3)
+
+        if self.phase == "over_goal":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if self.at(p, self.over) or self.t >= 12:
+                self.phase, self.t, self.place_t = "place", 0, goal + [0, 0, 0.02]
+            return self.move_to(p, self.over, slow=0.3)
+
+        if self.phase == "place":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if self.t >= 4:
+                self.phase, self.t = "open", 0
+            return self.move_to(p, self.place_t)
+
+        if self.phase == "open":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            # 保持闭合到回合结束，避免松爪过早导致物体掉落
+            return np.array([0, 0, 0, CLOSE])
+
+        self.gripper_cmd = CLOSE
+        return np.array([0, 0, 0, CLOSE])
+```
+注意兜底也改成了 CLOSE，这是为了如果 phase done 不进入 open，仍保持闭合。但原代码兜底是 OPEN。如果我们永不移除 phase done，但当前 open 不设置 done，所以不会进入兜底。但兜底改 CLOSE 可以安全。不过“一处最小改动”可能不希望改兜底。我们可以保留兜底 OPEN，因为不会用到。但为了安全，如果某种情况 phase 为 done（也许来自其他地方？没有），会松爪。但当前代码没有其他地方设置 done 了。可以保留兜底 OPEN，但如果我们改变了 open 不设置 done，就不会进兜底。但用户要求完整类，我们可保留兜底 OPEN。但如果保留 OPEN，风险是万一 phase 未定义或初始化前进入兜底会松爪，但 init 阶段总会设置 phase。所以可以保留。但为了对称，可以改成 CLOSE？这样多改一处。最小改动是只改 open 阶段。我保留兜底 OPEN 也许没问题。但若 done 不会被设置，就不会用到。不过之前的代码在 open 阶段 t>=3 设置 done，现在去掉了。所以兜底 OPEN 不会执行。可以保留兜底 OPEN。这样代码更接近原版，只有 open 阶段改动。
+
+但 docstring 要说明改了什么。
+
+我们还需要检查：如果 open 阶段一直保持 CLOSE，phase 不会变，BaseCaP 可能会因为步数上限 50 自动结束。成功。
+
+但有没有可能 open 阶段开始太早，导致物体未到目标就保持闭合？place 阶段只用 4 步，可能 place 还没到 goal+0.02 就进入 open。实际上 place 阶段 move_to 慢速默认 slow=1.0，可能 4 步不够到达 goal+0.02。但进入 open 后不再移动，保持闭合。物体可能停在 goal 上方较远位置？place 阶段 t>=4 就进入 open，没有检查 at。原本 open 阶段会松爪，物体是否接近目标？place 阶段是 4 步，move_to 可能移动一段距离。如果 4 步不够到达目标，物体距离目标可能较远。这可能在桌面目标成功中部分成功，但悬空目标失败。我们保持闭合后，物体可能没有精确到 goal+0.02。但 place 阶段之前 over_goal 已经在 goal+0.08，然后下降到 goal+0.02，距离 0.06，4 步应该能接近。由于 move_to 使用 P 增益，4 步可能移动约 1-2 cm？动作每步约 1.0 = 5cm，但实际取决于增益和距离。可能 4 步能移动较多。place 目标距 over 垂直差 0.06，可能在 1-2 步内到达。所以 4 步足够接近。没有问题。
+
+但悬空目标 47 失败，当前 over_goal slow=0.3 到达目标上方 0.08，然后 place 下降。如果不松爪，应该成功。
+
+但还有“夹持力不足”问题：即使保持闭合，物体也可能因夹持力不足在运输中滑落。但我们不松爪并不能增加夹持力。当前保持 CLOSE 已经最大，若仍滑落，则无法修复。但失败中“最高持物 9.1cm”是什么意思？可能是物体被提升最高 9.1cm，然后掉落。提升高度 lift 0.10，over_goal 高度 0.08，最高 0.10。所以物体在抬升后可能掉落。保持闭合不能阻止在运输中掉落。所以可能需要增强夹持力或减少加速度。但当前 over_goal slow=0.3 已慢。可能夹持力不足的原因不是闭合指令弱，而是闭合阶段没有完全抓住。所以确认 held 更关键。
+
+我们有没有可能结合两个：在 close 阶段延长直到 held，并且在 open 阶段保持闭合？这是两处改动。不允许。
+
+也许最有效的单处改动是在 close 阶段增加闭合时间和抓取确认，而不是不松爪。因为桌面目标失败也属于 slip，可能是提升时抓取不牢。不松爪只能修复悬空目标的松爪掉落，但桌面失败仍会因抓取不牢而失败。如果我们增强抓取牢固性，可以同时修复悬空和桌面目标中的滑落。当前 close 阶段 5 步闭合后立即 lift，没有确认物体是否在指间。如果在 close 阶段等到 `held(p)` 为真再提升，可显著减少运输途中掉落。对于悬空目标，提升后运输更稳，但最后 open 阶段仍会松爪掉落，所以仍会失败。除非抓取牢固到在目标处松爪后物体不会掉？悬空目标松爪后没有支撑，必然掉落。所以如果目标是悬空，最终必须保持夹持或放在其他支撑？没有支撑，只能保持夹持。因此不松爪对悬空目标是必要的。如果只增强抓取，悬空目标仍然失败。由于悬空目标占失败 62%，不松爪能修复这些。所以不松爪更直接。
+
+但用户失败归因中提示“松爪时机过早”已经点名。所以选择不松爪。
+
+但“夹持力不足”可能影响桌面目标。我们可以只改 close 阶段，让闭合更久，同时保持 open 阶段不松爪？两处。但也许可以通过改变 close 阶段同时解决夹持力不足，而悬空目标失败不是因为 open 松爪，而是因为运输中掉落？但悬空目标最终松爪后没有支撑也会掉落。除非物体在 goal 附近被夹持住直到结束。所以 open 不松爪是必要的。
+
+我们可能可以在 open 阶段保持 CLOSE 的同时，并不影响之前阶段。这样只改一处。
+
+但是否需要为桌面目标增强抓取？也许我们可以调整 close 阶段从 5 步到 8 步，然后 lift 阶段不变，open 阶段保持闭合？这是两处。不允许。
+
+或许可以只改 close 阶段，并在 open 阶段不再松爪？不行。
+
+我们被要求“一处最小改动”，不能多。我们需要选择优先级。根据失败簇，悬空目标 47/76，桌面目标 29/76。不松爪可以修复悬空目标 47，可能还修复部分桌面目标（如果桌面目标也是松爪后滚动或掉落？桌面目标松爪后应该不会掉，除非物体落在目标外？但桌面目标失败是终距 23.1cm，可能是物体在运输中掉落，而非松爪。桌面目标如果物体在目标上方被松开，可能落在桌面上，距离应该不会太远（<5cm）。所以桌面目标失败更可能是运输中掉落后无法再抓取，最终距离远。当前 over_goal slow=0.3仍掉，说明抓取不牢。不松爪不能解决这些桌面目标失败。但悬空目标占多数。
+
+因此单处改动不松爪可能将成功率从 24%提高到 24% + 47（悬空） ≈ 71%，但可能因为没有解决桌面运输滑落，成功率上限 24+47=71/100。这已经很好了。但若只改抓取确认，可能修复桌面运输滑落，悬空仍然失败，成功率 24% + 29 = 53%。所以不松爪更好。
+
+但也许实际中不松爪，桌面目标也会因为物体被夹持在 goal 上方 2cm 而成功，即使运输中没有掉落。所以可能成功率更高。
+
+我们需要输出完整类。我们还可以稍微提升夹持力？不，不允许。
+
+在 open 阶段保持 CLOSE，但也许需要将 phase 改名为 "hold"？不用。
+
+确保代码正确。
+
+但还需要考虑：在 place 阶段，代码 `if self.t >= 4: self.phase, self.t = "open", 0` 之后，下一 step 进入 open 阶段。open 阶段保持 CLOSE。但此时夹爪可能已经将物体放在 goal+0.02 处。如果 object 在夹爪张开前被放在 goal 上方 0.02，但夹爪仍然闭合，物体会被夹住，位置会略有偏移，但应该接近。
+
+但有一个微妙问题：当夹爪保持闭合且不再移动，物体可能被夹爪夹住悬在 goal+0.02。但 goal 悬空时，物体与 goal 的距离是 0.02，成功。但如果 goal 在桌面，物体被夹在 goal 上方 0.02，距离也是 0.02，成功。因此应该没问题。
+
+是否有必要在 place 阶段将目标设为 goal + [0,0,0.0]？不必。
+
+现在检查代码中 `self.t` 使用。open 阶段 t 不断增加，但不会超过 50。可以。
+
+我们还需要注意：BaseCaP 中 `self.phase` 初始值可能未定义？原实现中 init 阶段会设置。所以我们保留。
+
+现在写代码。docstring 要一句话。例如："""针对 slip 簇：到达目标后保持夹持不松爪，避免物体掉落。"""
+
+但用户要求“只输出一个 ```python 代码块，内容是一个完整类：”，我们将最终答案放入代码块。
+
+让我们再考虑：用户说“已经试过、被判定为无效或有害的改动（不要重复）（无）”。当前实现已经改过 over_goal slow=0.3 是无效。我们不能重复。我们选择 open 保持 CLOSE，是新改动。
+
+但也许有更精细的“一处最小改动”：在 place 阶段完成后，不进入 open 阶段，而是直接保持 CLOSE 并结束。这可以通过修改 place 阶段的退出条件，使其不进入 open 而保持 place 阶段？例如 `if self.t >= 4: self.phase, self.t = "hold", 0` 然后添加 hold 分支？那是两处。不如直接改 open 阶段。
+
+所以最终答案。
+
+但需要确认是否所有动作都是有限值。是的。
+
+现在输出。
+
+不过，我还想探讨另一种可能性：也许可以在 open 阶段继续使用 `self.gripper_cmd = OPEN` 但 `return np.array([0,0,0,CLOSE])` 不一致？不行，move_to 会使用 gripper_cmd，但 open 阶段返回数组直接。我们返回 CLOSE 和 gripper_cmd CLOSE 即可。
+
+关于夹爪：CLOSE=-1，OPEN=+1。保持 CLOSE 可能持续闭合，如果物体已经被夹住，可能会施加持续力。没问题。
+
+现在写代码。
+
+一个潜在问题：如果 open 阶段一直保持 CLOSE，那么如果物体没有夹住（比如早就掉了），夹爪闭合不会重新抓取。但已经太晚。不过这不影响已抓住的情况。
+
+我认为可以。
+
+我们还需要注意 `self.lift_target` 在 lift 阶段 t==1 时赋值。如果 lift 阶段只持续 1 步就 at（不太可能），但可能 t==1 时赋值。没问题。
+
+现在输出代码块。确保格式正确。不要有多余文字。
+
+但根据提示，用户可能期望“唯一任务是针对给定的失败归因，做一处最小改动”。如果我们只是改 open，也许太简单。但可能正确。
+
+让我们再阅读失败归因：“滑掉: 抓起来又掉了: 运输速度过快 / 松爪时机过早 / 夹持力不足”。当前实现已尝试运输速度慢。我们可以说“针对 slip 簇：将到达目标后的松爪改为保持夹持到回合结束，避免松爪过早/物体掉落”。这是明确的。
+
+需要确保回答不包含除代码块以外的内容。用户说“只输出一个 ```python 代码块”。我们只输出代码块。
+
+代码中 import 部分保持不变。
+
+注意：原代码中 `from cap_policies import BaseCaP, held, OPEN, CLOSE`，`held` 未使用，但保留。没问题。
+
+我们还可以利用 `held` 在 open 阶段？但不必。
+
+现在输出。
+## content (len=2262)
+```python
+import numpy as np
+from cap_policies import BaseCaP, held, OPEN, CLOSE
+
+class Gen(BaseCaP):
+    """针对 slip 簇：到达目标后保持夹爪闭合不松爪，避免物体在最后阶段掉落。"""
+    def step(self, p, info, step):
+        obj0 = self.stash.setdefault("obj0", p["obj"].copy())
+        goal = p["goal"]
+
+        if self.phase == "init":
+            self.phase, self.t, self.hover = "hover", 0, obj0 + [0, 0, 0.10]
+
+        if self.phase == "hover":
+            self.t += 1
+            self.gripper_cmd = OPEN
+            if self.at(p, self.hover) or self.t >= 12:
+                self.phase, self.t, self.target = "descend", 0, obj0 + [0, 0, 0.02]
+            return self.move_to(p, self.hover)
+
+        if self.phase == "descend":
+            self.t += 1
+            self.gripper_cmd = OPEN
+            if self.t >= 5:
+                self.phase, self.t = "close", 0
+            return self.move_to(p, self.target)
+
+        if self.phase == "close":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if self.t >= 5:
+                self.phase, self.t = "lift", 0
+            return np.array([0, 0, 0, CLOSE])
+
+        if self.phase == "lift":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if self.t == 1:
+                self.lift_target = p["grip"] + [0, 0, 0.10]
+            if self.at(p, self.lift_target) or self.t >= 8:
+                self.phase, self.t, self.over = "over_goal", 0, goal + [0, 0, 0.08]
+            return self.move_to(p, self.lift_target, slow=0.3)
+
+        if self.phase == "over_goal":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if self.at(p, self.over) or self.t >= 12:
+                self.phase, self.t, self.place_t = "place", 0, goal + [0, 0, 0.02]
+            return self.move_to(p, self.over, slow=0.3)
+
+        if self.phase == "place":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if self.t >= 4:
+                self.phase, self.t = "open", 0
+            return self.move_to(p, self.place_t)
+
+        if self.phase == "open":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            # 保持闭合到回合结束，避免松爪时机过早导致物体掉落
+            return np.array([0, 0, 0, CLOSE])
+
+        self.gripper_cmd = OPEN
+        return np.array([0, 0, 0, OPEN])
+```

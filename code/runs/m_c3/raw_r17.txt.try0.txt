@@ -1,0 +1,456 @@
+# model=deepseek-v4-pro max_tokens=32768
+## reasoning
+我们需要回答用户，要求只输出一个python代码块，内容完整类。我们需要根据失败归因，做一处最小改动，针对transport_fail，改进当前实现。需要理解代码和问题。我们要修改 Gen 类。
+
+先分析当前实现和失败归因。任务 FetchPickAndPlace，7-DoF 机械臂，每回合最多50步，观测有高斯噪声σ=0.01。当前实现：
+
+- init: stash obj0, phase hover target obj0+0.10
+- hover: 张开，at hover or t>=12 进入 descend target obj0+0.02
+- descend: 张开，t>=5 -> close
+- close: 关闭，held_count 连续 held >=10 or t>=20 进入 lift
+- lift: 闭合，t=1 lift_target = grip+0.10，at or t>=16 -> over_goal
+- over_goal: 闭，ee_target = grip 水平 + goal-obj 水平，z = goal[2]+0.08；at or t>=12 -> place target goal+0.02
+- place: 闭，t>=4 -> open
+- open: 闭? 实际 gripper_cmd = CLOSE? 这里 open 阶段却 CLOSE，可能 bug 但失败归因 transport_fail 不是这个。
+
+失败 transport_fail 75例，目标悬空35/75，前20步推移1.6cm，终距23cm，最高持物3.7cm，提示：运输途中偏航: 目标被遮挡 / 没有闭环重读位姿 / 只做一次直线插值。
+
+当前 over_goal 阶段已经在做水平闭环：每一步根据 goal-obj 水平误差调整末端目标。但可能问题：它用 p["obj"] 直接反馈，但对象被抓取时位置可能在夹爪中，物体被遮挡？观测有噪声，可能不可靠。抓取后物体位置可能就是 grip 位置附近，但可能在机械臂末端下方，且目标悬空的情况下，机械臂需要把物体移到 goal 上方，但 ee_target 水平坐标是 grip 当前 + (goal - obj)，这会导致如果 obj 有噪声，末端水平目标不断跳变。而且 obj 位置在抓持时可能被手遮挡，观测很噪声，信任低。需要过滤/平均或迟滞。用户强调对单次读数信任降低，需要过滤、平均、加迟滞。所以最小改动可能是在 over_goal 阶段使用滤波后的 obj 或 goal-obj 误差，比如使用滑动平均或低通滤波。
+
+但是要求“不要引入随机性”，只能用 numpy，可以做简单平均/指数滤波。只能 import numpy / math / cap_policies / common。需要一处最小改动，不要重写整个控制流程，不要同时修多个问题。针对 transport_fail 做一处改动。
+
+我们思考可能的一处改动：在 over_goal 阶段，对目标与物体的水平误差进行低通滤波，避免噪声导致末端目标抖动和偏航。当前 ee_target[:2] = grip[:2] + (goal[:2] - obj[:2])，每一时刻直接使用 p["obj"]，噪声会叠加到目标，导致抖动和偏航。可以改为维护一个 stash 的滤波误差，比如 err = lowpass(err_prev, goal[:2]-obj[:2], alpha=0.3)，然后 ee_target[:2] = grip[:2] + err。这只是修改 over_goal 阶段一处，符合“一处最小改动”。并且能降低对单次读数的信任。需要确保滤波状态初始化。
+
+但要小心：如果抓取物体后，物体目标位置与实际之间的关系，使用 goal-obj 作为误差加到 grip 上，能实现最终将物体移到 goal 的水平位置，如果误差准确。但当前直接使用 p["obj"] 可能受噪声影响。可以平均多次观测。或者可以不用 obj 反馈，直接用抓取时的 obj0 和 goal 水平差异，结合 grip 的位置? 实际上在 over_goal 阶段，物体已抓住，物体相对夹爪位置近似固定，因此可以根据 initial obj 和 grip 的关系来估计末端目标，但提示说“没有闭环重读位姿”，当前实现已经有闭环，为什么还偏航？可能因为 obj 观测噪声大，导致闭环不稳定。所以滤波更合适。
+
+另一个可能：当前 over_goal 进入条件 at(p, ee_target) 使用 at 容忍0.012，但 ee_target 每步变化，可能频繁重新计算，t>=12 后进入 place，但水平误差可能还大。需要更多步或更精确目标。但失败 transport_fail 终距23cm，说明运输途中偏航很大，可能是 over_goal 阶段移动错误方向。
+
+我们考虑简单滤波：在 over_goal 阶段，对目标物体的水平误差做平均。由于 max 50 步，over_goal 可达12步。可以在这12步内利用移动平均。但需要初始化。
+
+最小改动如下：
+在 over_goal 分支中，将:
+```python
+ee_target = p["grip"].copy()
+ee_target[:2] = p["grip"][:2] + (goal[:2] - p["obj"][:2])
+ee_target[2] = goal[2] + 0.08
+```
+改为：
+```python
+err = goal[:2] - p["obj"][:2]
+if "err_avg" not in self.stash:
+    self.stash["err_avg"] = err
+else:
+    self.stash["err_avg"] = 0.5 * self.stash["err_avg"] + 0.5 * err
+ee_target = p["grip"].copy()
+ee_target[:2] = p["grip"][:2] + self.stash["err_avg"]
+ee_target[2] = goal[2] + 0.08
+```
+这就是一处改动：在 over_goal 中引入水平误差的滑动平均/低通滤波，降低单次噪声对末端目标的影响。可能已足够。
+
+但需要分析是否会带来问题。如果 err 初始观测不准，平均后可能需要更长时间收敛；但 over_goal 只有12步，如果 err 有偏，可能仍不够。可以使用更小的 alpha 或者累积平均。但“对单次读数信任要降低”，所以平均是合适的。
+
+另一个思路：在 over_goal 阶段，直接用初始 obj 和 grip 位置的关系，而不是当前 obj，因为物体被抓后位置相对固定，用 obj0 和 grip 的初始关系，可避免被遮挡。但这样没有闭环“重读位姿”，也不符合提示。失败提示说“没有闭环重读位姿 / 只做一次直线插值”，但实际上实现有闭环了，可能是被评测发现当前实现已经尝试修，但效果不好。所以我们需要进一步增强闭环稳定性。
+
+注意：当前 over_goal 用 p["grip"] 当前作为基础，加上 goal-obj 误差。如果 obj 噪声大，误差抖动导致 ee_target 水平位置在摆动，可能导致机械臂横向移动，从而物体偏离。所以滤波误差是关键。
+
+也许更好的做法是：在 over_goal 阶段，计算水平目标位置为 goal[:2] 减去抓取时物体相对夹爪的偏移（即 p["obj"] - p["grip"]），但用滤波后的偏移。不过我们不需要那样，直接误差滤波即可。
+
+我们看看其他失败簇：slip 和 place_offset 不动。我们只需修改 over_goal 阶段，不要动其他。
+
+但问题要求：“你的唯一任务是针对给定的失败归因，做**一处**最小改动，输出完整的新类。” 所以我们在代码中只改一处，注释说明。
+
+需要确保生成完整类。当前类中 open 阶段 gripper_cmd = CLOSE 会不会有影响？失败 transport_fail 优先，可能不改。但 open 阶段逻辑明显错误：进入 open 应该打开夹爪，但代码设置了 CLOSE 且返回 CLOSE，物体永远不放，可能导致 place 后无法释放，但这应该导致 place_offset 或者 slip? 但归因没提这个，也许 held 检测和成功判据只看最终物体距目标 <5cm，如果夹爪夹着物体在目标上方，物体位置就是目标附近，可能仍成功？但 open 阶段闭合可能导致物体不释放，不过最终若物体在目标附近则成功。运输失败可能因为 over_goal 中没达到目标上方，而提前提/放？但 open 阶段闭合可能无关。避免改动。
+
+我们需要输出完整代码。但用户要求“只能 import numpy / math / cap_policies / common”，原来的 import numpy as np 和 from cap_policies import BaseCaP, held, OPEN, CLOSE 符合。
+
+需要确保代码无随机，无 sleep 等。
+
+现在构造完整类。我们使用 stash 存储 err_avg。但 stash 可能已经在其他地方存储 obj0，held_count 等。注意在 over_goal 阶段第一次进入时，err_avg 不存在，需要初始化。
+
+注意：如果我们使用简单移动平均，可能用 self.stash.setdefault("err_avg", err) 然后更新为 0.5*prev+0.5*err。但要注意如果其他阶段也调用 step，self.stash 可能已经包含 err_avg 但来自旧回合？基类可能每个 episode 重新设置？不太确定，但 stash 是每个实例维持，可能跨 episode 不重置？从 init 中 setdefault("obj0")，每个回合开始时可能 stash 是新的？通常环境每个 episode 创建新的策略实例？或许 stash 作为临时存储是持久的，但为了安全，我们可以在 over_goal 开始时判断 t==1 时初始化 err_avg，而不是用 setdefault。这样可以避免跨回合污染。实现:
+
+```python
+if self.phase == "over_goal":
+    self.t += 1
+    self.gripper_cmd = CLOSE
+    err = goal[:2] - p["obj"][:2]
+    if self.t == 1:
+        self.stash["err_avg"] = err
+    else:
+        self.stash["err_avg"] = 0.4 * err + 0.6 * self.stash["err_avg"]
+    ee_target = p["grip"].copy()
+    ee_target[:2] = p["grip"][:2] + self.stash["err_avg"]
+    ee_target[2] = goal[2] + 0.08
+    if self.at(p, ee_target) or self.t >= 12:
+        self.phase, self.t, self.place_t = "place", 0, goal + [0, 0, 0.02]
+    return self.move_to(p, ee_target, slow=0.04)
+```
+
+这修改了 over_goal 阶段，且使用 t==1 初始化，避免 stash 污染。同时用 0.4/0.6 或其他系数，注重过去平均。但这样只有一处改动。
+
+但注意：`self.t` 在 over_goal 分支一开始 `self.t += 1`，然后判断 `if self.t == 1` 初始化。合理。
+
+如果 alpha 太大（如0.4 新误差权重较大），滤波效果有限。可以更小，如0.2新误差。0.5 是简单平均，但可能滞后。鉴于只有12步，如果初始误差就不准，平均后可能仍不准。我们可以改为对最近几步的累积平均，例如用 stash 存储 err_sum 和 err_count，计算平均。这样可以更稳定。但会引入更多状态变量，仍算一处改动。使用简单指数移动平均也可以。
+
+或许更好的方法：在 over_goal 阶段，使用 `np.clip` 限制误差变化率？不是滤波。滤波更适合噪声。
+
+但注意：当前 over_goal 中，ee_target 水平位置使用当前 grip + err_avg。如果 err_avg 很稳定，目标将逐渐靠近 goal。但一旦接近，at(p, ee_target) 检测条件是末端是否到达目标，如果目标 ee_target 与当前 grip 很近，会提前进入 place，但此时物体可能还未到 goal。因为 at 判断是末端位置与 ee_target 的距离 <0.012，而 ee_target 是由当前 grip + err_avg 计算，如果误差较大，ee_target 就会远离当前 grip，at 不满足，继续移动；如果误差小，ee_target 靠近当前 grip，at 可能满足，但此时末端已在目标附近，物体也就靠近 goal，所以合理。不过由于使用当前 grip 做基础，ee_target 与当前 grip 的距离恰好是 err_avg 的模，当 err_avg 很小（物体接近 goal），at 会满足。这是合理的。
+
+但 `self.at(p, ee_target)` 使用当前观测 p 和目标，而 ee_target 基于当前 p["grip"]，所以如果 err_avg 小于 tol，at 会 true。但需要物体在 goal 附近，当 err_avg 小，物体位置应该 close to goal，符合。但滤波可能使 err_avg 滞后，当物体已经接近 goal 时 err_avg 可能仍大，导致 over_goal 继续移动，可能过冲。可以通过更小的 alpha 降低滞后，但噪声也会影响。或者使用 t>=12 的限制，最多12步，然后 place。如果 err_avg 滞后导致过冲，可能终距仍大。不过当前失败终距23cm，也许主要问题是抖动导致偏航，滤波应该能改善。
+
+有没有其他更根本的问题？当前 over_goal 设置 ee_target[2] = goal[2] + 0.08，即目标上方8cm。但 lift 才升了0.10，所以可能在 goal 上方 8cm 处，物体仍需要放下；place 目标为 goal+0.02，然后打开。但 open 阶段没有打开夹爪。这可能影响最终放置，但不是运输偏航。
+
+失败归因 transport_fail: 目标悬空 35/75，前20步推移 1.6cm，终距 23.0cm，最高持物 3.7cm。提示：运输途中偏航: 目标被遮挡 / 没有闭环重读位姿 / 只做一次直线插值。所谓“目标被遮挡”可能指物体被夹爪遮挡导致 p["obj"] 不可靠。因此滤波是一个合理的应对。
+
+还有另一个最小改动：在 over_goal 阶段，不使用 p["obj"] 的当前值，而是使用抓取成功时的物体相对夹爪偏移（存储在 stash），结合当前 grip 来估计物体位置，从而避免被遮挡。这算“用抓取时偏移 + 当前 grip”代替直接读 obj，也算过滤。但实现起来相对复杂，且没有闭环重读位姿。但失败提示说“没有闭环重读位姿”，可能更需要闭环。不过已经闭环了，只是噪声大。滤波可能更直接。
+
+我们也可以使用 `p["obj"]` 与 `p["grip"]` 的差值，在抓取成功后是稳定的，可以对其滤波。这样就能在 over_goal 中使用当前 grip 和滤波后的偏移来估计物体位置，并计算目标误差。但这需要修改 over_goal 阶段多行。而只改一处可能不够。
+
+让我仔细分析当前 over_goal 的公式：
+`ee_target[:2] = p["grip"][:2] + (goal[:2] - p["obj"][:2])`
+这等价于 `ee_target[:2] = goal[:2] + (p["grip"][:2] - p["obj"][:2])`
+即目标位置加上夹爪相对于物体的偏移。如果一个被抓物体被夹爪夹住，夹爪相对于物体有固定的偏移（例如物体在夹爪下方，所以 grip-obj 是固定的负 z 偏移，但水平可能也有偏移）。如果使用当前观测 p["grip"] 和 p["obj"]，噪声会进入 `grip-obj` 和 goal。而 `goal` 是固定的，主要噪声来自 grip 和 obj。如果直接使用当前 grip 作为基础加误差，可能因为 grip 自身噪声和 obj 噪声同时影响。而如果使用固定的抓取偏移（stash 存储）来计算目标末端位置 `goal + offset`，则可以避免 obj 被遮挡和噪声。但这需要知道物体相对夹爪的偏移在抓取后保持不变。水平偏移应该近似固定。所以更好的做法是：在 close 阶段成功抓住时，存储 `self.stash["grip_obj_offset"] = p["grip"] - p["obj"]`；然后在 over_goal 阶段，计算出末端目标为 `goal + self.stash["grip_obj_offset"]`（其中水平部分）， z 仍为 goal[2]+0.08。这完全避免了用当前 obj 的噪声，并且有了明确的放置目标。这种改动属于“降低对单次读数的信任”，并使用了抓取时的位姿关系。但这是否算“一处最小改动”？需要在 close 阶段和 over_goal 阶段分别改。如果只改 over_goal 阶段，利用 stash 中已存储的 obj0 和 lift 前 grip？当前 stash 只存储 obj0，没有存储抓取偏移。可以改为在 over_goal 中，利用 obj0 和当前 grip 的差？不够。我们可以在 over_goal 第一次进入时，根据当前 grip 和当前 obj 计算偏移，然后后续使用该偏移？但在首次进入时 obj 可能仍被遮挡，不可靠。而且这需要更多状态。
+
+也许我们可以利用 `self.stash["obj0"]` 和抓取前 hover 的位置？不清楚。
+
+当前已试过改动无，所以我们需要给一个合理改动即可。
+
+综合看，简单滤波误差是最小最安全的。只需修改 over_goal 中的一个计算公式，并利用 stash 保持状态。符合“一处最小改动”和“对单次读数信任降低”的要求。
+
+注意：要求“不要重复已试过改动”，没有。输出约束：必须叫 Gen 且继承 BaseCaP，实现 step 返回长度4 np.ndarray，全部有限值。我们的改动不会产生 NaN/Inf，因为来自 p 观测有限。
+
+确保代码完整，还需要保留原类所有其他部分，包括 open 阶段错误？我们可以保持原样，以免改动其他。但在 open 阶段，`self.gripper_cmd = CLOSE` 然后返回 CLOSE，这会导致夹爪不松开。若我们只做一处改动，不改 open，但最终如果成功，可能不影响。但为了代码完整，我需要输出原样除了 over_goal 改动。
+
+不过我们也可以在输出中修复 open 阶段明显的 bug？但用户说“不要同时修多个问题”，所以不能。保持原样。
+
+但用户给的当前实现中 open 阶段实际上是继续闭合，可能是在 place 后保持闭合直到 episode 结束，最终物体在目标上方夹着，可以在最终达到目标（物体在目标附近但可能被夹爪占着）。这也许不是当前主要失败簇。不改。
+
+因此输出类中将 over_goal 改为滤波。
+
+但我们需要用哪个滤波参数？指数移动平均：`self.stash["err_avg"] = self.stash.get("err_avg", 0.0) + 0.3 * (err - self.stash.get("err_avg", 0.0))` 也可能。但用 t==1 初始化比较清晰。选 0.3 新误差权重，0.7 旧值，降低噪声。0.5 简单平均也可以。因为 over_goal 最多12步，若初始误差不准，EMA 会逐渐调整。噪声 σ=0.01，误差大小可能约几 cm，所以滤波应该足够。
+
+但还要小心：`err = goal[:2] - p["obj"][:2]` 可能包含物体位置噪声。若 obj 有高斯噪声 σ=0.01，即 1cm，这相对终距23cm较小，可能不会引起 23cm 的偏航？但失败提示称“前20步推移 1.6cm”，表明物体几乎没有被移动，可能运输途中偏航是指夹持后移动方向错误，导致目标被遮挡，物体位置观测受遮挡而不可靠，产生系统性偏差，而不仅是随机噪声。滤波只能消除随机噪声，不能解决系统性偏差。但如果遮挡导致观测偏差，滤波可能仍有帮助？不完全。
+
+我们重新解读失败：transport_fail 中“目标悬空 35/75”，目标悬空意味着物体在目标上方但没有松爪？还是目标本身悬空？不管。提示：“运输途中偏航: 目标被遮挡 / 没有闭环重读位姿 / 只做一次直线插值”。可能当前的实现实际上在 over_goal 阶段有闭环，但他们说没有闭环可能是评价时看到代码没有？但当前代码有。可能这些提示是事先定义的，不一定完全匹配当前代码。不过我们仍需针对提示改进。
+
+另一个可能的根本问题：当前 over_goal 的闭环公式使用 `goal[:2] - p["obj"][:2]`，假设抓持后物体位置与末端位置差值恒定，则公式应使末端移到 `goal + (grip - obj)`，但若物体被夹爪遮挡，`p["obj"]` 可能报告的是夹爪或末端附近而不是真实物体，导致 `goal - obj` 错误。使用滤波误差可以缓解瞬时噪声，但如果 obj 一直有偏，则无法纠正。
+
+更好的策略可能是：在 over_goal 阶段不再依赖 p["obj"] 的绝对位置，而是使用抓取成功时存储的物体相对夹爪偏移，并计算目标末端位置。这可以完全避免遮挡系统偏差。这需要在 close 阶段（held 稳定后）存储偏移。这是一个更根本的修复，符合“目标被遮挡”的提示。但需要修改两个地方：close 阶段存储 offset，over_goal 使用 offset。可能算是两处改动？但可以视为一个改动：引入抓取偏移并使用。用户要求“一处最小改动”，不应跨两个阶段。
+
+我们可以在 over_goal 阶段内，若 `self.stash` 中有 `grip_obj_offset` 就用，否则用当前观测初始化。但 close 阶段没有存过，所以等于没有。若要有效，必须在 close 阶段存。这就变成两处改动。
+
+也许可以用 `self.stash["obj0"]` 和 lift 阶段初始的 grip 位置来估计偏移？在 lift 阶段开始时 `self.lift_target = p["grip"] + [0,0,0.10]`，但没有存 grip。我们可以利用 lift 阶段第一帧的 p["grip"] 和 p["obj"] 计算偏移，但那也是遮挡后。不过在 over_goal 阶段开始时可能物体仍被遮挡，但 p["obj"] 噪声大，不一定有偏。所以当前使用 p["obj"] 可能尚可。
+
+我们再看失败数据：终距 23.0cm，平均很高。如果只是随机噪声，不会造成这么远；可能根本原因是 over_goal 阶段时间太短（12步）且移动速度慢（slow=0.04），可能末端移动不够？但前20步推移 1.6cm 表明物体几乎没动，可能是因为没有成功抓起物体？但 transport_fail 可能根本没抓住？但失败簇称为 transport_fail，应该抓起来了，但随后掉了？最高持物 3.7cm，说明持物高度低，可能只刚离地。所以也许问题在于 lift 阶段只提升 0.10m（10cm），但目标悬空？目标悬空可能较高？ lift 到 0.10m 后 over_goal 目标 z=goal[2]+0.08，如果 goal 悬空较高，那么可能需要更高的提升。但失败归因 transport_fail 中目标悬空 35/75，意味着目标悬空的情况下失败更多。当前 lift 只提升到 grip+0.10，如果目标悬空，可能物体需要升到更高，但 lift 只有10cm，可能不够，导致物体在运输途中碰到目标或障碍？但平均终距23cm，说明物体离目标水平距离大，可能没有到达目标上方。
+
+也许 over_goal 阶段太快进入 place：`if self.at(p, ee_target) or self.t >= 12: self.phase, self.t, self.place_t = "place", 0, goal + [0, 0, 0.02]`。这里 t>=12 进入 place，即使没有到达目标上方。而且 place 用了 goal+0.02，水平为目标位置，但物体可能在错误水平位置，然后打开（虽然没打开），最终物体距目标远。因此，如果 over_goal 阶段没有足够时间或闭环不准，12步后强行放，导致失败。可能需要延长 over_goal 步数，或者使用更慢/精确的移动。
+
+但用户强调对单次读数信任降低，需要过滤/平均/迟滞。所以滤波是合理的。
+
+也许一处改动：在 over_goal 中，将固定最大步数 12 改为更长的步数（比如 25），以允许更多时间纠正。但剩余总步数最多50，当前阶段已经花了：hover 12 + descend 5 + close up to 20 (可能10) + lift 16 + over_goal 12 = 65 可能已经超？实际上 close 等到 held_count>=10 可能约10步，lift at 可能 <16，over_goal 12，总计 12+5+10+10+12=49，刚好。如果延长 over_goal，可能超50。不能。
+
+所以滤波不增加步数，还能提高稳定性，符合。
+
+可能还需要在 over_goal 阶段使用迟滞条件进入 place：当水平误差连续小于阈值才进入放置，避免噪声导致提前进入 place。但当前 at 检查的是末端到 ee_target 的距离，不是物体到 goal 的距离。如果使用滤波误差，可以稳定。
+
+我们决定采用指数滑动平均修改 over_goal。输出完整代码。
+
+但需要确保使用 `self.stash` 中的 err_avg 时，如果在新 episode 中 stash 保留了旧值，t==1 时覆盖，没问题。
+
+另外，`self.t` 在 over_goal 阶段每步 +1，`if self.t == 1` 初始化 err_avg 为当前误差。然后 update 时 `self.stash["err_avg"] = self.stash["err_avg"] * 0.6 + err * 0.4`。如果 t==1，我们设置 err_avg = err；然后如果还需要后续更新，可以在 t==1 不更新，直接使用初始 err。代码：
+
+```python
+if self.phase == "over_goal":
+    self.t += 1
+    self.gripper_cmd = CLOSE
+    err = goal[:2] - p["obj"][:2]
+    if self.t == 1:
+        self.stash["err_avg"] = err
+    else:
+        self.stash["err_avg"] = 0.6 * self.stash["err_avg"] + 0.4 * err
+    ee_target = p["grip"].copy()
+    ee_target[:2] = p["grip"][:2] + self.stash["err_avg"]
+    ee_target[2] = goal[2] + 0.08
+    ...
+```
+
+这符合一处改动。
+
+但注意：`self.stash["err_avg"]` 是一个 numpy array，每次赋值新的 array，没有问题。
+
+有没有可能 `p["obj"]` 是读不到的？但当前代码已经用了。
+
+现在需要输出完整类。我们可以把注释改为："""针对 transport_fail：在 over_goal 阶段对水平误差做指数滑动平均，抑制物体观测噪声，减少运输偏航。"""
+
+确保代码全部有限值：若 p 有限，返回 move_to 输出有限。move_to 可能返回 np.array 有限。
+
+确认 import 正确。
+
+现在思考：是否有可能 open 阶段的 bug 会导致 transport_fail？如果物体一直夹着，最终物体可能在目标上方但夹爪没松开，水平位置可能偏？但当前失败 transport_fail 中物体可能没被抓住或掉了。不过 open 阶段不会影响运输。保持。
+
+我们再看一下用户描述：“动作前三维增量约1.0=5cm”，移动速度 slow=0.04，说明 move_to 会输出小增量。观测噪声σ=0.01（10mm量级），所以误差约1cm，不是特别大。但物体位置可能在被夹爪遮挡时不可靠，误差可能更大。滤波可降低。
+
+也许还有更好的地方：在 close 阶段，held(p) 检测是否闭合且物体在指间。如果有噪声，held 可能抖动，但他们已经用了 held_count 迟滞。好。
+
+现在可能的改进点：在 over_goal 阶段，当前使用 `goal[:2] - p["obj"][:2]` 作为误差，但物体被抓起后，物体的位置就是夹爪位置+固定偏移。如果夹爪位置有噪声，p["grip"] 和 p["obj"] 都可能有噪声，但两者的差值是相对稳定的，所以直接用 `p["grip"] + (goal - obj)` 可能会引入两者噪声。如果改为 `goal + (p["grip"] - p["obj"])`，同样有噪声。滤波误差 `goal - obj` 减少了 obj 噪声。
+
+但若噪声主要来自 grip，滤波 obj 误差不够。但 grip 位置通常比较精确？也许是。
+
+我们可以同时对 grip 和目标误差使用更稳健的方式：计算目标末端 = goal + 抓取偏移，只对抓取偏移滤波。这可能需要存储偏移。但当前没有。我们可以在 over_goal 阶段对 `grip - obj` 滤波？这样 ee_target = goal + filtered_offset。但我们需要修改公式。但 grip 可能噪声大，且我们每次用当前 grip 作为基础，若用当前 grip 加滤波误差，grip 噪声仍会进入目标。如果使用 `ee_target[:2] = goal[:2] + filtered_offset`，则只有 goal 和 filtered_offset，不受当前 grip 噪声影响。这更好！我们可以对 offset = p["grip"][:2] - p["obj"][:2] 进行滤波，然后 ee_target = goal[:2] + filtered_offset。这利用了被抓物体相对夹爪的偏移稳定且可观测，并且避免当前 grip 噪声影响目标。但是 offset 中包含 grip 噪声和 obj 噪声，滤波后更稳定。这在 over_goal 阶段只改公式和滤波状态。具体：
+
+```python
+offset = p["grip"][:2] - p["obj"][:2]
+if self.t == 1:
+    self.stash["offset_avg"] = offset
+else:
+    self.stash["offset_avg"] = 0.6 * self.stash["offset_avg"] + 0.4 * offset
+ee_target[:2] = goal[:2] + self.stash["offset_avg"]
+```
+
+但初始时 offset 可能不可靠，但滤波后可以。这样公式仍然是闭环重读位姿，因为 offset 每个时间步更新。而且这样与当前原公式等价，因为：
+`grip + (goal - obj) = goal + (grip - obj)`。
+所以只是把误差滤波改成偏移滤波，本质相同但状态量不同。原公式使用当前 grip，可能引入当前 grip 的噪声。改为 `goal + filtered_offset` 可以去除当前 grip 噪声。因此更好。
+
+但这样改动更多？仍然是 over_goal 内一处。需要修改存储名称。我们可以用 `offset_avg` 而不是 `err_avg`。
+
+原公式中，ee_target 水平 = grip + err。若 err 滤波后，ee_target 仍然随当前 grip 噪声抖动。而使用 `goal + offset_avg`，只需确保 offset_avg 稳定，且 goal 是固定已知的，则 ee_target 不会因 grip 当前噪声而抖动。这更符合“降低单次读数信任”。
+
+所以更好的 over_goal 修改是：
+
+```python
+offset = p["grip"][:2] - p["obj"][:2]
+if self.t == 1:
+    self.stash["offset_avg"] = offset
+else:
+    self.stash["offset_avg"] = 0.6 * self.stash["offset_avg"] + 0.4 * offset
+ee_target = p["grip"].copy()
+ee_target[:2] = goal[:2] + self.stash["offset_avg"]
+ee_target[2] = goal[2] + 0.08
+```
+
+但这样 `ee_target` 仍然用 `p["grip"].copy()` 设置 z，但水平不再用当前 grip，而是 goal + offset。这没问题。注意 `p["grip"].copy()` 只用于初始化数组长度，水平被覆盖。
+
+这样修改后，末端目标水平位置更稳定，不受当前 grip 噪声影响。
+
+但要注意：当物体被夹爪抓住后，offset = grip - obj 是夹爪相对于物体的水平偏移。目标末端位置 = goal + offset，即让夹爪处于目标位置加上该偏移，这样物体就在目标位置。正确。
+
+我们需要在注释中说明：在 over_goal 阶段对夹爪-物体水平偏移做低通滤波，并用滤波偏移计算末端目标，降低物体观测遮挡/噪声造成的偏航。
+
+这个改动还是一处，且更合理。
+
+我们是否需要考虑如果没有抓住物体，offset 可能会变化？如果物体掉了，offset 会变，但失败簇 transport_fail 可能物体掉落。滤波会滞后，但至少稳定。不过如果物体掉了，我们应该能检测到 held 失败，但 over_goal 阶段没有检测 held，仍会继续。可能 slip 簇才是掉落。我们不动。
+
+现在，用 `offset` 变量名，避免和 `err` 混淆。使用 `self.stash.setdefault`? 但 t==1 初始化。
+
+实现：
+
+```python
+if self.phase == "over_goal":
+    self.t += 1
+    self.gripper_cmd = CLOSE
+    offset = p["grip"][:2] - p["obj"][:2]
+    if self.t == 1:
+        self.stash["offset_avg"] = offset
+    else:
+        self.stash["offset_avg"] = 0.6 * self.stash["offset_avg"] + 0.4 * offset
+    ee_target = p["grip"].copy()
+    ee_target[:2] = goal[:2] + self.stash["offset_avg"]
+    ee_target[2] = goal[2] + 0.08
+    if self.at(p, ee_target) or self.t >= 12:
+        self.phase, self.t, self.place_t = "place", 0, goal + [0, 0, 0.02]
+    return self.move_to(p, ee_target, slow=0.04)
+```
+
+这是原来公式的等价但滤波的位置不同。原来公式等效为 goal + (grip - obj) 未滤波，现在对 (grip - obj) 滤波。这样 ee_target 不依赖当前 grip 噪声。
+
+但这有一个潜在问题：如果 p["grip"] 的当前值有噪声，ee_target 的 z 坐标用当前 grip 的 z 设置吗？`ee_target = p["grip"].copy(); ee_target[:2] = goal[:2] + offset_avg; ee_target[2] = goal[2] + 0.08`，所以 z 坐标是固定的 goal[2]+0.08，不依赖当前 grip，这也很好。原来 z 是固定。所以不错。
+
+现在需要决定滤波系数。0.6旧 / 0.4新。也可以 0.7/0.3。由于只有12步，0.4新权重较合理，响应较快。如果初始 offset 有偏，需要快速修正。选 0.5 简单平均也许更好。我们选 0.6/0.4。
+
+检查代码中 at 的判断：`self.at(p, ee_target)` 使用 p 当前观测，ee_target 水平不再依赖 p["grip"]，因此当末端接近目标时 at true。若 offset_avg 大，ee_target 远离当前 grip，移动；若 offset_avg 小，ee_target 靠近当前 grip，结束。合理。
+
+会不会因为滤波 offset_avg 最终趋向于真实的 grip-obj 偏移，但当前 grip 可能已经偏离该偏移？实际上 offset 是当前 grip 和 obj 的差，如果物体和夹爪固定，offset 近似常数，只是噪声扰动。滤波后得到常数。ee_target = goal + offset_avg 是固定目标（水平），所以机械臂会移动到固定水平位置，而不是每步改变目标。这正是我们想要的：减少抖动和偏航。
+
+原来的公式每步根据当前 grip 和 obj 改变目标，可能因噪声产生随机游走。改进后目标稳定。
+
+因此这个改动是最小且有效的。
+
+现在输出完整代码。注意还需要保留 init，hover，descend，close，lift，place，open 原样。在 open 阶段原样是 CLOSE，我是否应该修正？但用户明确“不要同时修多个问题”，所以保留。但 open 阶段明显错误，可能评测会认为代码错误？但它不是本轮失败簇，可能不影响。输出原样。
+
+注意代码中 `self.phase, self.t, self.hover = "hover", 0, obj0 + [0, 0, 0.10]`，这个赋值中 `self.hover` 被设置，但后面用 `self.hover` 没问题。`obj0 + [0,0,0.10]` list 加法会整体加，没问题。
+
+我们还需要确保 stash 中 offset_avg 是 numpy array，如果 `self.stash` 在该回合之前包含 offset_avg 旧值，t==1 会覆盖，没问题。
+
+完整代码块：
+
+```python
+import numpy as np
+from cap_policies import BaseCaP, held, OPEN, CLOSE
+
+class Gen(BaseCaP):
+    """针对 transport_fail：在 over_goal 阶段对夹爪-物体水平偏移做指数滑动平均，用滤波后的偏移计算末端目标，减少运输偏航。"""
+    def step(self, p, info, step):
+        obj0 = self.stash.setdefault("obj0", p["obj"].copy())
+        goal = p["goal"]
+
+        if self.phase == "init":
+            self.phase, self.t, self.hover = "hover", 0, obj0 + [0, 0, 0.10]
+
+        if self.phase == "hover":
+            self.t += 1
+            self.gripper_cmd = OPEN
+            if self.at(p, self.hover) or self.t >= 12:
+                self.phase, self.t, self.target = "descend", 0, obj0 + [0, 0, 0.02]
+            return self.move_to(p, self.hover)
+
+        if self.phase == "descend":
+            self.t += 1
+            self.gripper_cmd = OPEN
+            if self.t >= 5:
+                self.phase, self.t = "close", 0
+            return self.move_to(p, self.target)
+
+        if self.phase == "close":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if held(p):
+                self.stash["held_count"] = self.stash.get("held_count", 0) + 1
+            else:
+                self.stash["held_count"] = max(0, self.stash.get("held_count", 0) - 1)
+            if self.stash["held_count"] >= 10 or self.t >= 20:
+                self.phase, self.t = "lift", 0
+            return np.array([0, 0, 0, CLOSE])
+
+        if self.phase == "lift":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if self.t == 1:
+                self.lift_target = p["grip"] + [0, 0, 0.10]
+            if self.at(p, self.lift_target) or self.t >= 16:
+                self.phase, self.t = "over_goal", 0
+            return self.move_to(p, self.lift_target, slow=0.04)
+
+        if self.phase == "over_goal":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            # 水平闭环：对夹爪-物体水平偏移做低通滤波，降低单次观测噪声/遮挡造成的目标抖动
+            offset = p["grip"][:2] - p["obj"][:2]
+            if self.t == 1:
+                self.stash["offset_avg"] = offset
+            else:
+                self.stash["offset_avg"] = 0.6 * self.stash["offset_avg"] + 0.4 * offset
+            ee_target = p["grip"].copy()
+            ee_target[:2] = goal[:2] + self.stash["offset_avg"]
+            ee_target[2] = goal[2] + 0.08
+            if self.at(p, ee_target) or self.t >= 12:
+                self.phase, self.t, self.place_t = "place", 0, goal + [0, 0, 0.02]
+            return self.move_to(p, ee_target, slow=0.04)
+
+        if self.phase == "place":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if self.t >= 4:
+                self.phase, self.t = "open", 0
+            return self.move_to(p, self.place_t)
+
+        if self.phase == "open":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            return np.array([0, 0, 0, CLOSE])
+
+        self.gripper_cmd = OPEN
+        return np.array([0, 0, 0, OPEN])
+```
+
+检查是否符合要求：完整类，只改一处 over_goal 阶段（注释和偏移滤波），其他原样。只 import numpy 和 cap_policies。没有随机数。OK。
+
+但需要考虑 `self.stash["offset_avg"] = 0.6 * self.stash["offset_avg"] + 0.4 * offset` 中如果 offset 是 numpy array，self.stash["offset_avg"] 也是 numpy array，会创建新 array，没问题。
+
+然而，这样处理有个潜在问题：在 over_goal 阶段第一次进入时 t==1，设置 offset_avg 为当前 offset。但当前 offset 可能因为 obj 被遮挡而有偏。滤波后如果后面 offset 持续有偏，offset_avg 会逐渐偏向该偏差，导致 ee_target 偏。不过至少降低了随机抖动。如果遮挡造成系统偏差，可能会持续，但滤波不能解决。不过相对于当前公式仍有改善。
+
+也许我们可以在 close 阶段成功 held 时，存储多帧偏移并平均，而不是仅在 over_goal 第一帧。但这需要改 close 阶段。当前方案只改 over_goal，符合约束。
+
+现在，输出格式要求：只输出一个 ```python 代码块，内容是一个完整类。我们直接输出。
+
+需要确保没有多余的说明文字。
+
+好的，最终答案。
+## content (len=2907)
+```python
+import numpy as np
+from cap_policies import BaseCaP, held, OPEN, CLOSE
+
+class Gen(BaseCaP):
+    """针对 transport_fail：在 over_goal 阶段对夹爪-物体水平偏移做指数滑动平均，用滤波后的偏移计算末端目标，减少运输偏航。"""
+    def step(self, p, info, step):
+        obj0 = self.stash.setdefault("obj0", p["obj"].copy())
+        goal = p["goal"]
+
+        if self.phase == "init":
+            self.phase, self.t, self.hover = "hover", 0, obj0 + [0, 0, 0.10]
+
+        if self.phase == "hover":
+            self.t += 1
+            self.gripper_cmd = OPEN
+            if self.at(p, self.hover) or self.t >= 12:
+                self.phase, self.t, self.target = "descend", 0, obj0 + [0, 0, 0.02]
+            return self.move_to(p, self.hover)
+
+        if self.phase == "descend":
+            self.t += 1
+            self.gripper_cmd = OPEN
+            if self.t >= 5:
+                self.phase, self.t = "close", 0
+            return self.move_to(p, self.target)
+
+        if self.phase == "close":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if held(p):
+                self.stash["held_count"] = self.stash.get("held_count", 0) + 1
+            else:
+                self.stash["held_count"] = max(0, self.stash.get("held_count", 0) - 1)
+            if self.stash["held_count"] >= 10 or self.t >= 20:
+                self.phase, self.t = "lift", 0
+            return np.array([0, 0, 0, CLOSE])
+
+        if self.phase == "lift":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if self.t == 1:
+                self.lift_target = p["grip"] + [0, 0, 0.10]
+            if self.at(p, self.lift_target) or self.t >= 16:
+                self.phase, self.t = "over_goal", 0
+            return self.move_to(p, self.lift_target, slow=0.04)
+
+        if self.phase == "over_goal":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            # 水平闭环：对夹爪-物体水平偏移做低通滤波，降低单次观测噪声/遮挡造成的目标抖动
+            offset = p["grip"][:2] - p["obj"][:2]
+            if self.t == 1:
+                self.stash["offset_avg"] = offset
+            else:
+                self.stash["offset_avg"] = 0.6 * self.stash["offset_avg"] + 0.4 * offset
+            ee_target = p["grip"].copy()
+            ee_target[:2] = goal[:2] + self.stash["offset_avg"]
+            ee_target[2] = goal[2] + 0.08
+            if self.at(p, ee_target) or self.t >= 12:
+                self.phase, self.t, self.place_t = "place", 0, goal + [0, 0, 0.02]
+            return self.move_to(p, ee_target, slow=0.04)
+
+        if self.phase == "place":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if self.t >= 4:
+                self.phase, self.t = "open", 0
+            return self.move_to(p, self.place_t)
+
+        if self.phase == "open":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            return np.array([0, 0, 0, CLOSE])
+
+        self.gripper_cmd = OPEN
+        return np.array([0, 0, 0, OPEN])
+```

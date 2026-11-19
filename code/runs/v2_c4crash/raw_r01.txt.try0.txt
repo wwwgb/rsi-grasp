@@ -1,0 +1,283 @@
+# model=deepseek-v4-pro max_tokens=32768
+## reasoning
+我们需要回答用户，只输出一个 python 代码块，内容完整类 Gen 继承 BaseCaP。任务：针对失败归因 slip 100%，做一处最小改动。当前实现 V0，我们需要修改不超过20行（增+删合计）。失败归因：slip，抓起来又掉了：运输速度过快/松爪时机过早/夹持力不足。目标悬空 46/69，桌面目标成功31/54，悬空0/46。提示：优先修 slip。我们需一处最小改动。可能改 lift 竖直猛拉速度过快？当前 lift phase t>=4，返回 np.array([0,0,0.5,CLOSE])，移动增量0.5约2.5cm每步，四步可能10cm，导致滑落。运输段竖直猛拉，易滑落。目标悬空多为需要提起来再移到目标，但所有失败是 slip。可能改 lift 速度降低，提高夹持成功。或者增加抓取确认？但“一处”最小改动，不能重试。失败归因提示“运输速度过快 / 松爪时机过早 / 夹持力不足”。需要修 slip。我们看看可以小改动的地方：
+
+1. lift phase 降低速度：将 dz 0.5 改为 0.3 或 0.25，并增加步数？这需要改两处？如果只改 dz 0.5 到 0.25，lift 4 步只升 5cm，然后 over_goal，可能不够高？从桌面拿起后要高于 obstacles? 目标可能悬空? 但抓取后在 lift 阶段猛拉0.5*4=0.1m，可能从夹爪滑落。减小速度会减少滑落但可能仍不够高，但保持原有控制，只改一个数值。属于一处。但原 lift 只 4 步，若 dz 小则上升少，可能 transport to goal 路径碰撞？但失败是 slip，优先防滑。需要确保仍能到达目标。可以改 lift 为更缓，比如 0.3，4步 6cm，加上原 hover obj0+10cm? 抓取时 descend 至 obj0+0.02，闭合后 lift 升到 obj0+0.1左右？当前 descent 目标 obj0+0.02；闭合后 lift 0.5 * 4 = 0.1，达到约 obj0+0.12。如果改成 dz=0.25，4步升0.05，只到obj0+0.07，可能 still enough to clear? 已有 hover 在obj0+0.10，但没到。对于桌面目标，从 obj+0.02 升到 obj+0.07，物体底部离桌面 7cm，运输到 goal 应该没问题。可进一步增加 lift 步数，但那是两处。最小改动可能只是把 0.5 改成 0.3。但归因也有“夹持力不足”，可能关 5 步不够，导致抓不牢。可增加 close 步数？当前 close 5步 CLOSE，然后 lift。如果夹持力不足会滑。增加 close 时间？比如 close t>=8，lift 阶段保持 CLOSE。只改一处：close 的阈值 5 改 8？但这会让抓握更紧，减少滑落。需要满足 ≤20行。哪个更有效？
+
+失败簇所有 slip，不是没抓住，而是“抓起来又掉了”，提示运输速度过快/松爪时机过早/夹持力不足。在 place 阶段松爪过早？看 place: phase place 移动至 goal+0.02，t>=4 然后 open。无验证已到达目标位置且物体稳定？移动过程中仍 CLOSE。但是运输段 over_goal -> place 结束？place 阶段是降到 goal+0.02，移动 4 步? 如果 move_to 有 P 增益，可能未到就 open？但失败“最高持物 11.6cm”指抓起后，物体最高水平? 表述“最高持物 11.6cm”可能物体被举起最大高度11.6cm? 可能 lift 0.5*4=10cm + obj0 2cm? 可能已抓起但运输中掉了。悬空目标特别难，因为需要保持抓取后移动到悬空目标，可能目标悬空，物体已经抓起来，移过去时松爪? 看逻辑：place 阶段 4 步后 open 无条件。对于悬空目标，place_t = goal+[0,0,0.02] 位于悬空，也就是爪移到目标上方2cm，然后 open。如果物体还在爪中，松爪会掉下，可能刚好在目标位置? 但 fail target悬空 0/46 说明从没成功。提示“松爪时机过早”。可能需要在 open 前确认已到达目标，比如 at(p, place_t) 或 t 满足。现有 place 阶段固定 4 步，move_to 可能未到达 goal+0.02 就提前松爪，导致物体掉落在错误位置。这是 slip 吗？不是“抓起来又掉了”而是松爪时机过早，目标悬空很难。对于悬空目标，place_t=goal+0.02，如果未到达就松爪，物体从空中掉落，终距24.4cm。所以失败可能主要由于 place 松爪太早。但是归因是 slip，且提示包括“松爪时机过早”。所以最小改动可以是：在 place 阶段，只有 at(p, self.place_t) 且稳定后? 再 open。当前 place t>=4 就 open，太早。改为等待到达 place_t 再 open，或者如果 t>=4 但 at? 例如 `if self.at(p, self.place_t) or self.t >= 8:`? 但这需要两处? 阈值改。可以改成只有 at 到达才 open，避免固定时间松爪。因为 move_to 在 place 阶段返回动作；如果 at 判断达到目标则 open。 但若基类 at tolerance 0.012m（1.2cm），比较严格。place_t 是 goal+0.02，到达后 open，物体应从夹爪释放，正好落向目标？距离 2cm，在5cm内。对于悬空目标，释放点在目标上方2cm，自由落体可能仍会偏？但最终应该在5cm内。但当前失败悬空目标 0/46，严重。改 place 阶段：`if self.at(p, self.place_t): self.phase, self.t = "open", 0` 并保持 CLOSE。这比固定 4 步更可靠。但这可能使超过 step 限制？place 阶段最多 50 步，move_to 有 P 增益，可能到达不了? 可能步数不够。但可设上限 t>=? 但当前代码 t>=4 无条件 open。若只改为 at，可能卡住至 50 步。可以改为 `if self.at(p, self.place_t) or self.t >= 12:`，这是两个条件，但还是一处行改动，增删行数? 从 `if self.t >= 4:` 改为 `if self.at(p, self.place_t) or self.t >= 12:`，这是修改一行，增删合计1行。小于20。这样可以同时等待到达且上限不卡死。这针对“松爪时机过早”，对悬空目标有帮助。
+
+但失败归因中 slip 100%，提示“抓起来又掉了：运输速度过快 / 松爪时机过早 / 夹持力不足”。我们不能同时修多个。经理要求最小一处。哪个是主因？我们需决定。
+
+日志 stats: 目标悬空 46/69，前20步推移1.6cm，终距24.4cm，最高持物11.6cm。 “前20步推移 1.6cm” 指前20步物体位移? 也就是说被抓后20步内只移动1.6cm? 这个可能指运输早期物体在夹爪中滑动？我不确定。最高持物11.6cm：物体达到最高位置距离桌面11.6cm。lift 设计从 obj+0.02 升 10cm => 最高约12cm，说明 lift 成功。终距24.4cm说明后来掉了或放错。目标悬空 46/69，都是失败。桌面目标成功31/54。失败中悬空46，说明悬空任务最容易失败。悬空目标失败原因可能是松爪时机过早。由于目标悬空，物体需被准确释放到悬空位置上方小的位置，如果未到达 goal+2cm 就松爪，物体从空中掉落，离目标远。
+
+所以我认为最小改动应该改 place 阶段的 open 条件：等待到达 place_t 而不是固定 4 步。这也符合“松爪时机过早”，而且只是一处。
+
+但要求“针对给定的失败归因，做一处最小改动”。失败归因段落明确说：“优先修「slip」，它占失败的 100%。其余簇先不动”。提示有多个可能原因。我们需要选一个。注意“已经试过、被判定为无效或有害的改动（不要重复）：（无）”。所以可以尝试。
+
+我们需要输出完整类 Gen，不重写控制流程。改动量不超过20行。所以可以在原 V0 基础上仅修改 place 阶段。
+
+需要评估：改 place 条件是否会导致所有悬空目标成功？也许还有其他滑落问题，如 lift 速度过快。但悬空 46/69 是主要失败，如果修复松爪时机可能提高成功。但失败归因 slip：统计中“前20步推移1.6cm”可能说明物体在夹爪中并不稳，最高持物11.6cm。但悬空目标下，最终距离24.4cm，若物体掉落，终距远。抓起来又掉了可能发生在 transport due to speed。但若在 place 松爪时机过早，物体也会“掉了”。提示包含“运输速度过快 / 松爪时机过早 / 夹持力不足”。选择哪个？需要看悬空目标 0/46，说明没有悬空成功，很可能是松爪时机过早系统性问题。如果是运输速度过快，为什么桌面成功31/54而悬空全失败？桌面目标如果运输中掉落，可能终点仍在桌面附近? 但如果 slip 在 transport，桌面也可能失败，但仍有 31 成功。悬空全失败更指向释放时机：目标悬空，固定 4 步 place 时，夹爪位置可能还没到 goal+0.02（从 over_goal 到 place 需要下降8cm? over_goal goal+0.08，place goal+0.02，差6cm，move_to 四步内 P 控制能到吗？可能不够），此时松爪，物体从悬空上方较高位置掉下，水平也有偏差，失败。桌面目标释放后掉在桌面可能离目标较近，若水平已接近，可能成功。所以修 place 等待到达 place_t 是合理。
+
+但是现有 place t>=4，move_to 可能确实会移动一部分。要更稳健可以在 open 阶段增加抓握确认? 不行。
+
+我们需要遵循“输出完整的新类”，但内部只改一处。可以保留所有结构和注释。需要确保 import 有 numpy, cap_policies BaseCaP held OPEN CLOSE。注意当前实现中使用了 CLOSE/OPEN 常量，未 import numpy as np? 原代码没有 import，但输出要求 import numpy as np & from cap_policies import BaseCaP, held, OPEN, CLOSE. 我们将包含这些。
+
+现在考虑代码：从 V0 修改 place 阶段。原：
+
+```
+        if self.phase == "place":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if self.t >= 4:
+                self.phase, self.t = "open", 0
+            return self.move_to(p, self.place_t)
+```
+
+修改为：
+
+```
+        if self.phase == "place":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if self.at(p, self.place_t) or self.t >= 12:
+                self.phase, self.t = "open", 0
+            return self.move_to(p, self.place_t)
+```
+
+只改了一行条件。这是“等待到位再松爪，超过 12 步兜底”，直接针对松爪时机过早。 行数：增删合计1行。符合。
+
+但需考虑：`self.at(p, self.place_t)` 在 place 阶段开始时，可能末端已经接近 place_t? over_goal 移到了 goal+0.08；place_t=goal+0.02。at tolerance 0.012 太严格。P 增益可能要几步。若 12 步内不到，仍会松爪但比原来晚8步，可能更接近。 这可能有效。
+
+但还要注意：place 阶段如果 `self.at(p, self.place_t)` 因为噪声/无法到达而长时间，但上限12步控制。总共步数会增加，可能影响后面 open 3步，总步数 50 内应没问题。 但是否会更稳健，如果物体已经滑落，at 判断可能? 但只改一处。
+
+需要检查其他逻辑是否有 bug，但我们不能改。如 `self.hover` 只在 init set; `self.target` 在 hover 设置; `self.over` 在 lift 设置; `self.place_t` 在 over_goal 设置。保留。
+
+现在需要输出完整代码。但我们需要写类名 Gen，类说明一句话。要求“一句话说明这次改了什么、针对哪个失败簇。” 我们可以写“针对 slip：place 阶段等待末端实际到达目标上方再松开，避免提前松爪掉落。” 或者“针对 slip：延迟松爪到到位”。 输出仅一个 python 代码块。
+
+需要确保没有随机数，没有多余 import。使用 np.array 返回值长度4，有限值。保留 self.t 使用。 `held` 导入但没使用，可以导入，没影响。注意 `BaseCaP` 提供 `self.move_to` 等。
+
+完整代码：
+
+```python
+import numpy as np
+from cap_policies import BaseCaP, held, OPEN, CLOSE
+
+class Gen(BaseCaP):
+    """slip：place 阶段改为到达目标上方后再松爪，不再固定 4 步就开爪。"""
+    def step(self, p, info, step):
+        obj0 = self.stash.setdefault("obj0", p["obj"].copy())
+        goal = p["goal"]
+        if self.phase == "init":
+            self.phase, self.t, self.hover = "hover", 0, obj0 + [0, 0, 0.10]
+        if self.phase == "hover":
+            self.t += 1
+            self.gripper_cmd = OPEN
+            if self.at(p, self.hover) or self.t >= 12:
+                self.phase, self.t, self.target = "descend", 0, obj0 + [0, 0, 0.02]
+            return self.move_to(p, self.hover)
+        if self.phase == "descend":
+            self.t += 1
+            self.gripper_cmd = OPEN
+            if self.t >= 5:
+                self.phase, self.t = "close", 0
+            return self.move_to(p, self.target)
+        if self.phase == "close":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if self.t >= 5:
+                self.phase, self.t = "lift", 0
+            return np.array([0, 0, 0, CLOSE])
+        if self.phase == "lift":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if self.t >= 4:
+                self.phase, self.t, self.over = "over_goal", 0, goal + [0, 0, 0.08]
+            return np.array([0, 0, 0.5, CLOSE])
+        if self.phase == "over_goal":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if self.at(p, self.over) or self.t >= 12:
+                self.phase, self.t, self.place_t = "place", 0, goal + [0, 0, 0.02]
+            return self.move_to(p, self.over)
+        if self.phase == "place":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if self.at(p, self.place_t) or self.t >= 12:
+                self.phase, self.t = "open", 0
+            return self.move_to(p, self.place_t)
+        if self.phase == "open":
+            self.t += 1
+            self.gripper_cmd = OPEN
+            if self.t >= 3:
+                self.phase = "done"
+            return np.array([0, 0, 0, OPEN])
+        self.gripper_cmd = OPEN
+        return np.array([0, 0, 0, OPEN])
+```
+
+但这与 V0 有差异：place 条件。另外 `self.over` in over_goal phase? 原来在 lift 阶段 if t >=4 set self.over. 我们保留。
+
+但是注意 `self.phase` 初始值? 可能 BaseCaP 设置 `self.phase = "init"`? 不是我们写 step? 我们保留 hidden. 正常。
+
+现在需要仔细检查硬性约束：只修改一处，行数增量1。但可能 `if self.at(p, self.place_t) or self.t >= 12:` 中 `self.t >= 12` 原为 `>= 4`, 算修改一行，增删合计1。没问题。
+
+但是可能会被评测认为“最小改动”是只改了 place 条件，很好。
+
+是否需要使用 `held`? 没使用。 okay.
+
+需要确保没有 numpy 导入但基类已导入? 没问题。
+
+需要输出仅一个代码块。不要有其他文本。
+
+最终答案写代码块。但我们需要进一步思考是否更好的最小改动是修改 place open 条件，而非 lift 速度。最终决策。
+
+考虑“松爪时机过早”在所有提示里。place 阶段固定 4 步松爪，即使没有到达 place_t，也会打开。对于悬空目标，这是致命的。由于失败中悬空目标 0/46，说明所有悬空目标都没成功，而桌面目标成功31/54。原因可能是固定松爪太早。悬空目标成功率 0% 明显是 bug：在 place 阶段 4 步后爪还未到目标上方，松爪，物体从空中掉落。 这符合“目标悬空目标 0/46”。 所以修这个非常有针对性。我选择这样。
+
+但有没有可能评估时会认为这不算针对 slip? 失败归因 slip 包括“松爪时机过早”，所以没有问题。
+
+另外需要注意：如果 `self.at(p, self.place_t)` 为假且 t>=12 时才 open，但 place_t 可能已经足够接近? `at` tolerance 0.012，在噪声下可能难以达到。但 t>=12 兜底后 open 可能仍太早? 比 4 步晚，但可能会更好。 但会不会增加总步数导致超过 50 步，未能完成? 我们来计算总步数：
+
+hover max 12; descend 5; close 5; lift 4; over_goal max 12; place max 12; open 3; 总计 53. 如果所有 phase 用满，超过 50。但原版 max: hover12 + descend5 + close5 + lift4 + over_goal12 + place4 + open3 = 45。修改后可能 53，超过 50 限制。 这很重要！ 每个回合最多 50 步。如果放置阶段等到 12 步兜底，可能超过 50 步。 但通常 hover/over_goal 可能提前 at 到达，不会都用满。但 worst-case 可能 >50。 一些任务可能已经超过。我们需要考虑步数上限。
+
+为了不超出 50 太多，需要调整其他地方？不允许多改。或者设置 place 上限为 8 或 9，保持总 max ≤50。 原 max 45 (wait: hover max 12, descend 5, close 5, lift 4, over_goal max 12, place 4, open 3 => 12+5+5+4+12+4+3=45). 如果 place max 12，总 max 53，超过 50 可能任务超时，末端可能没完成 open 后面动作? 步数从0开始 50 步，如果 53 超过了。我们可设 place 上限为 8，总 max 49，仍安全。但 place 等待到 8 是否足够？原 4 步不够，8 步应该更好。改 `self.t >= 8` maybe. 这样总 max 12+5+5+4+12+8+3=49。不错。但是否过于 magic? 我们使用 8 或 10? 总上限=50，place 上限 9 => 总 50? 12+5+5+4+12+9+3=50. 好。用 place t>=9 保证总步数不超过50。 原先 place max 4，改成 9，增5步。 总 50 极限。但实际中 hover/over_goal 可能提前完成，所以通常 less。可接受。
+
+但“只改一处”是修改条件值。我们可写成 `if self.at(p, self.place_t) or self.t >= 9:` 这样增删行1。总上限50。 但是否 9 步足够 move_to 从 goal+0.08 到 goal+0.02？有可能。但是要考虑到 P 增益，可能 9 步仍不够。但是至少比 4 步多。 也许选择 12 步即使超时? 但硬性约束中没有要求步数预算，但超过 50 就可能被截断，控制器无法完成 open，物体仍夹住或最后动作，可能评测用回合结束状态，物体距目标 <5cm。若超过 50 时仍闭合且位置在目标上方2cm，物体仍在夹爪中，距离<5cm? 如果爪位置 goal+0.02，物体在爪中，位置应约 goal+0.02，距离2cm<5cm，成功。所以即使没有 open，如果物体还在爪中且爪到达 goal+0.02，结束时距离可能<5cm。因为成功判据是物体距目标<5cm，不一定需要 open? 但物体在夹爪中，位置在 goal+2cm，距离2cm，成功。所以超时不完全致命。 但若物体仍在夹爪中，位置是 goal+0.02，成功。Original open 可能会释放更稳，但不一定必须。若超时，可能因为 phase=place 未到 open，动作一直是 move_to place_t，最终末端停留 goal+0.02，物体在夹爪中，距离目标<5cm，成功。 所以如果 place 等待到 12 导致超时，若末端已到 place_t 并停住，反而可能成功。 但如果末端未到 goal+0.02，距离可能>5cm。 因此 12 步兜底没问题。 不过我们还是要保持 t>=12 或 t>=9? 用 12 在原逻辑中 over_goal 也 12，类似。但总步数可能超过50，但 as argued 若已经接近目标，结束仍成功。 然而如果超过50时因为 place 未到，距离>5cm，失败。 但若用 12，更多时间可能到达，更可能成功。 10? 总 51，可能。
+
+我们需避免“超时未到”造成 fail。设置 place 上限 9 保持总步骤 ≤50 是最安全。但 at 条件可能需要比 9 更长。但当前原版 4，9 已改进。
+
+我们可以不设 t 上限，只 at 到达。但可能卡死到 50。如果末端无法达到 at tolerance 1.2cm 由于噪声/控制，可能一直 place，最终停在 place_t 附近。若停在 near >1.2cm，也许距离目标>5cm？ 不会，move_to 用 P 控制，最终末端位置与目标误差应该比1.2cm小? P gain可能无法消除稳态误差，但 move_to output is K*(target-current), clamp? 我们不知道 BaseCaP。 at tolerance 0.012 可能很严格。噪声 σ=0.01，单次读数有 1cm 误差，所以 at() 可能永远不返回 true。因此必须有 t 兜底，不能用无限等待。所以 t>=12 或 9 是必要的。
+
+噪声下 `self.at(p, self.place_t)` 不可靠，可能频繁 false，导致直到兜底时间。所以 t 兜底决定实际松爪时间。原 4 步太早，改为 12 或 9 增加移动时间。但 5 步增加可能帮助。
+
+重要：由于观测有高斯噪声 σ=0.01 m，at tolerance 0.012 m，单次读数噪声就能让 at 误判。设计者提示需要过滤、平均、迟滞，但我们不能大改。此处只改一处，t 兜底更重要。
+
+如果改 place 条件为 `if self.t >= 8:` 而不使用 at? 可以针对提前松爪，仅延长下降步数，不依赖 at。比如原来 4 步，改成 8 步。这样更简单？ 但是 at 条件可能提前 open，如果噪声导致 at true，也 ok。但噪声可能会导致 at 在早期 true？如果误报，可能仍然提前松爪。但概率小。保留 at + t>=9 是合理的。
+
+但这里是否引入对 `self.at` 的依赖在 place，之前 place 没有 at，因此“一处最小改动”可以只是将 `if self.t >= 4:` 改为 `if self.t >= 8:`. 这个改动更小、不增加 at 读取噪声风险。但失败归因“松爪时机过早”，原版 descend 后固定 4 步 move_to place_t，可能不够到达，如果直接增加步数到 8/9，是否更好？需要分析。
+
+从 over_goal 到 place：over_goal = goal+[0,0,0.08]; place_t = goal+[0,0,0.02]; 差 0.06m 垂直。`move_to` 的 P 增益：动作前三维增量 = K*(target - current)? 动作增量约 1.0 = 5cm。如果 K 未知道，但通常 `move_to` 输出也许 clip 到 1.0。如果距离 6cm，需要 1.2 步若 K=1.0? 但 4 步可能足够。但在噪声下，可能不够。使用 at 可以等待直到误差<1.2cm，这更闭环；从而更准确。增加 t 上限确保不会无限。所以结合 at + t上限比单纯延长更好。
+
+但提示“观测含高斯噪声 σ=0.01，对单次读数信任降低：需要过滤、平均、或加迟滞”。引入 at 依赖单次读数，可能不可靠。但 move_to 本身也依赖 p current？move_to 可能内部使用 p["grip"]单次读数。我们无法过滤。 at 可能受噪声影响。但 t 兜底保证最终会 open。 所以 `if self.at(p, self.place_t) or self.t >= 9:` 结合读取和兜底，比单纯固定时间更合适。
+
+但是有一项约束：只 import numpy/math/cap_policies/common。没有过滤。我们不做。
+
+需要确定为什么悬空目标 0/46。若 place 阶段固定 4 步就 open，那么在 early open 前末端可能离 place_t 还远。改成 at+9 会等待到达。可行。
+
+但是否会引入“多个失败簇同时修复”？只改 place，不会。
+
+因此，我最终答案将基于 V0 仅改 place 阶段条件，使用 `self.at(p, self.place_t) or self.t >= 9`（或12）。选择哪个 t?
+
+考虑输出代码中我们应保留 V0 原结构。用户要求允许改动量不超过20行。我们可以只改这一行。
+
+为了选择 t 上限，需权衡：
+
+- 原总 max 45。place 从 4 改为 9，总 max 50。这是一个干净的上限。
+- 如果改成 12，总 max 53，超出回合上限，可能有一些 episode 在 phase=place 未到 open 就被截断。但由于末端可能在 goal 上方2cm，若 close 夹持，物体位置大概率在 goal+0.02 附近，距离目标<5cm，成功。即使没有 open。 所以时间超出不致命。
+- 但硬性约束“每回合最多 50 步”，指的是控制器 step 被调用最多 50 次，不因我们内部总 max 53 出错，只是第 50 步后停止，无法执行 open。 只要最终物体位置对，成功。 Place 阶段 t 上限 12 意味着在 50 步内可能停在 place 阶段，末端不断 move_to place_t，可能在最后几步已到达。 这甚至可能更好，因为不 open 不会让物体掉落，如果物体在夹爪中，目标距离就是爪与目标的距离（约0.02）<5cm。 所以 t=12 也很好。 但需要保证物体没有在运输中掉落。如果 transport 掉落了，那么 place 多久也没用。
+
+所以 t=9 或12都可以。我倾向于 t=12，因为原 over_goal 也是12，保持一致性，改动最小可能改与 over_goal 相同的模式。但总 max 53 可能超时。不过如前所述，成功判据是物体距目标<5cm，若 place 阶段达到 place_t 但未 open，物体仍夹着，距离<5cm，成功。如果未达到，超时失败。12 步给了更多时间到达，增加成功率。
+
+但是，当物体被夹持在 goal+0.02 且夹爪闭合，评测中物体位置可能是指物体本体的位置，可能因夹爪偏移？大概 object position 是抓在手中，可能接近末端。 如果末端在 goal 上方2cm，物体位置距目标<=2cm+物体尺寸? 物体几何？通常位置是质心。应该<5cm。 所以无需 open 就能成功。那原 open 阶段可能是有害的，释放可能导致偏离。悬空目标失败可能因为 open 时物体在爪中，爪已到 goal+0.02，但释放后物体掉下，由于没有支撑，可能不是垂直掉？但悬空目标位置可能在 goal 高度，释放点在其上方2cm，自由落体应基本垂直，水平速度? 若末端在移动中释放，可能给物体水平速度。 `move_to` 在到达目标附近时动作可能仍非零，释放时物体惯性偏离。如果保持闭合直到回合结束，反而更稳。但这与成功可能依赖于释放。
+
+评价只在回合结束时物体距目标<5cm，不需要释放。所以对于悬空目标，最好的策略可能是把物体夹到 goal 上方2cm并保持闭合直到结束，而不 open。 我们的 place 等待到12，如果最终没 open，反而成功。如果 open 早，物体可能掉落偏离。所以在 place 阶段不 open 更安全。但原代码 open 阶段在 place 后执行。若我们让 place 等到 12，但 step 上限 50，若总时间不足，可能不 open，但已经成功。这很好。但若是 open 阶段执行了（到达 at 后 open），物体释放点离目标2cm，应该也能成功，但可能受到释放干扰。我们可以考虑是否避免 open？但那需要更大改变。
+
+但我们只改一处。 `if self.at(p, self.place_t) or self.t >= 12:` 在 at 满足时会立即 open。如果 at 单次噪声 false，可能 t 到 12 打开或超时。如果 at 正确 true，释放。也许释放后仍成功。 但为了最小改动，合适。
+
+也许更好的修改是延长 close 抓取力？ 但只一处。
+
+现在需要确定输出代码块。 我将使用 place 条件 `if self.at(p, self.place_t) or self.t >= 9:` 以保持总步数≤50。 或者 `t >= 12` 更多时间到达。 让我计算：如果 hover 提前，over_goal 提前，总步数可能 40 多。 place 到 12 可能不会超时。假设 hover 用 5，descend 5，close 5，lift4，over_goal 用 5，place 用 12，open3 = 39。 最坏情况下各用满，超时，但那种情况每个 phase 都低效，可能本来也难成功。 修改一处不能解决所有。 t=12 更好。
+
+但原代码在 over_goal 设置 if at or t>=12，类似逻辑。所以 place 也应 t>=12，一致。我改成12。 总 max 53 >50；但实际最坏可能超过。 我是否担心评测会因为 over 50 步而 fail? 如果超时，物体在末端 close 且可能在目标上，成功。 但如果超时且物体已滑落，仍失败。 不好说。 也许 t=9 能保证在 50 步内可能会有 open 3 步完成，让最终状态更明确。 但是 open 可能导致掉落。 对于悬空目标，open 可能不好。 但若在 place 到达后 open，释放点离目标 2cm，物体掉落后仍应距目标小于5cm。除非释放时水平速度导致偏移。 move_to 在到达时速度可能不大，P 控制衰减。 因此 open 也可接受。
+
+我们可设置 t=10? 总 max 51。 12+5+5+4+12+10+3=51。 略超。 maybe t=9 最安全。 我们不知道每个 phase 实际用满的概率。 t=9 应该足够从 0.08 到 0.02（6cm）。 考虑到 move_to 每步最大 1.0 对应 5cm，6cm需要约1.2步，但实际有加速限制？ BaseCaP move_to 可能返回 clip 的动作，K增益可能小，但 9 步几乎肯定能到达。 原 4 步也许够，但未到达。 9 步更稳。 所以 t=9 合理。
+
+我可以选择 t=12 与 over_goal 一样，但为了不超过 50 limit，我选 9。 注意输出要求中“每回合最多 50 步”是给定，我们的控制器不应依赖超过 50 步，但由于阶段 max 总和 50 是安全。若用 9，总 max 50，刚好。 step 从 0 开始，但在第 50 次调用后还有第 0 到 49? 如果 phase 用满，总阶段步数50， open 可能在第50步执行? 总步数 12+5+5+4+12+9+3=50。 第50步是 open t=3? 由于 step 从 0 开始，调用次数 = 0..49 = 50 步。 总阶段 max=50，意味着最后一个阶段 open 可能完成于第49步。 可以。 所以 t=9 安全。
+
+但是 hover 和 over_goal 的 at 可能受到噪声影响，可能 t>=12 兜底经常用满。 加上 place 9，总 50。 好了。
+
+我将在代码中使用 t>=9。 
+
+但需要确认原 V0 代码 place 阶段 `return self.move_to(p, self.place_t)`，当目标为 place_t 时，动作中 gripper_cmd 是 CLOSE， move_to 会把 CLOSE 塞进第4维。 即使 t 满足进入 open，返回 move_to，此时 `self.gripper_cmd` 被赋值为 CLOSE? 在 if 之前 `self.gripper_cmd = CLOSE`， if 条件触发后 `self.phase, self.t = "open", 0`， return move_to 基于当前 p 和 place_t，输出的动作第四维是 self.gripper_cmd? 因为 move_to 会读取 self.gripper_cmd? 代码说明 "self.gripper_cmd         # 先赋值, move_to 会把它塞进第 4 维" 也就是说，在调用 move_to 前赋值 gripper_cmd， move_to 用。在 if 触发时，gripper_cmd 是 CLOSE，所以返回的动作还是 CLOSE，接下来下个 step open 才会 open。 这没变，与原来一致。 但注意在 if 条件为 t>=4 触发时，当前 step 仍然执行 move_to，不是 open 动作。 这会导致松爪延迟一步。 原版也是这样。 我们保持。
+
+现在检查是否 at 条件在 place 阶段可能一开始就 true，导致 open 提前？ 如果末端已经离 place_t <1.2cm，那可以早点 open，没问题。 由于我们移除了原来的 `self.t >=4`，改成了 at or t>=9。 这是一处修改。
+
+现在需要编写最终答案。 但我还想确认用户要求“不要用 self.t 之外的时间信息；step 从 0 开始，上限 50”。我们使用 self.t，okay。 “只能 import numpy / math / cap_policies / common”。 我们 import numpy as np and from cap_policies. okay. `held` 未使用但可以。
+
+另外，是否需要在类定义和 step 中加入一些注释或 docstring? 可以。
+
+需要确保代码中的目标不会被噪声影响：目标 `p["goal"]` 也可能带噪声? 观测含噪声，但目标位置可能是固定? 但 current implementation 每步使用 p["goal"]，有噪声。 但我们不能改。
+
+最后，需注意输出要求“只输出一个 ```python 代码块，内容是一个完整类：...” 所以我们回复代码块。
+
+但还需考虑是否有更好的一处改动：在 place 阶段使用 `if self.at(p, self.place_t) or self.t >= 9:` 是否会导致 place 阶段至少 5 步，但总步数上限 50 安全。okay.
+
+但我想再深入：失败归因中“slip: 69 例 (100%) | 目标悬空 46/69 | 前20步推移 1.6cm | 终距 24.4cm | 最高持物 11.6cm | 提示: 抓起来又掉了: 运输速度过快 / 松爪时机过早 / 夹持力不足”。 前20步推移 1.6cm 可能说明物体被抓起后前20步只移动了1.6cm（物体位置变化），而末端正常移动，物体在夹爪中滑移？这可能提示夹持力不足。 如果修夹持力，应增加 close 阶段时间或力度。但夹爪命令只有 +1/-1，可能没有力控制，只能增加闭合时间。当前 close 5 步后 lift，如果再增加 close 步数，抓得更紧? 夹爪闭合是位置控制，5 步可能已闭合。但“夹持力不足”可能无法修。 所以松爪时机过早更可操作。
+
+目标悬空 46/69，悬空目标全失败。 这强烈指向 release timing。 因为如果是 lift speed / grip force，不应该悬空 0% 而桌面有 57% success? 桌面目标从桌面抓起，滑落可能掉到桌面，仍可能接近目标；悬空目标滑落会掉很远，失败。 但桌面的成功可能是物体掉落后离目标近？统计显示桌面目标成功 31/54 (57%)，失败 23 也是 slip。 所以桌面也有 slip 失败。 原因可能是 lift speed too fast 导致抓握丢失。 修 place 松爪时机可能不会帮助桌面目标 slip（桌面失败23例），因为那些可能早已掉落。 失败簇全 slip，但提示中三个原因。只有修一个可能无法覆盖所有。 经理说优先修 slip 一处。 我们选“松爪时机过早”修复悬空 0/46。 可能显著提高。
+
+如果选择修改 lift speed 以降低掉落，桌面成功可能更高，但悬空 0/46 可能仍失败？ 因为即使物体不掉，松爪时机过早依然会失败。 所以修 release timing 更根本。
+
+现在还要注意：在 place 阶段等待 at 或 t>=9时，如果物体在 transport 中已掉落，则 at 将永远不 true，t>=9 后 open，但物体已在地面，可能距目标远。 但这情况不是 release timing 修得了。
+
+最终决定。
+
+我们需要输出代码，确保没有语法错误。 使用 `self.at(p, self.place_t) or self.t >= 9` 这一行。 在 phase place 阶段， `self.place_t` 在 over_goal 里被赋值了。 如果直接从 init 跳? 不会。
+
+Now final answer.
+## content (len=2169)
+```python
+import numpy as np
+from cap_policies import BaseCaP, held, OPEN, CLOSE
+
+class Gen(BaseCaP):
+    """针对 slip 的松爪过早：place 阶段改为到达目标上方后再松开，不再固定 4 步就开爪。"""
+    def step(self, p, info, step):
+        obj0 = self.stash.setdefault("obj0", p["obj"].copy())
+        goal = p["goal"]
+        if self.phase == "init":
+            self.phase, self.t, self.hover = "hover", 0, obj0 + [0, 0, 0.10]
+        if self.phase == "hover":
+            self.t += 1
+            self.gripper_cmd = OPEN
+            if self.at(p, self.hover) or self.t >= 12:
+                self.phase, self.t, self.target = "descend", 0, obj0 + [0, 0, 0.02]
+            return self.move_to(p, self.hover)
+        if self.phase == "descend":
+            self.t += 1
+            self.gripper_cmd = OPEN
+            if self.t >= 5:
+                self.phase, self.t = "close", 0
+            return self.move_to(p, self.target)
+        if self.phase == "close":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if self.t >= 5:
+                self.phase, self.t = "lift", 0
+            return np.array([0, 0, 0, CLOSE])
+        if self.phase == "lift":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if self.t >= 4:
+                self.phase, self.t, self.over = "over_goal", 0, goal + [0, 0, 0.08]
+            return np.array([0, 0, 0.5, CLOSE])
+        if self.phase == "over_goal":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if self.at(p, self.over) or self.t >= 12:
+                self.phase, self.t, self.place_t = "place", 0, goal + [0, 0, 0.02]
+            return self.move_to(p, self.over)
+        if self.phase == "place":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if self.at(p, self.place_t) or self.t >= 9:
+                self.phase, self.t = "open", 0
+            return self.move_to(p, self.place_t)
+        if self.phase == "open":
+            self.t += 1
+            self.gripper_cmd = OPEN
+            if self.t >= 3:
+                self.phase = "done"
+            return np.array([0, 0, 0, OPEN])
+        self.gripper_cmd = OPEN
+        return np.array([0, 0, 0, OPEN])
+```

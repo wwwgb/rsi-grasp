@@ -1,0 +1,14 @@
+{
+  "tag": "m_c4",
+  "gate": "C4",
+  "split": "A",
+  "noise": 0.01,
+  "proposer": "http",
+  "base": "CaPV0",
+  "rounds": 20,
+  "accepted": 1,
+  "final_dev_rate": 0.44,
+  "final_policy_file": "/home/ubuntu/WorkBuddy/2026-11-12-21-32-31/rsi_sealed/outbox/m_c4_final.py",
+  "sealed_hash": "2b2bf1e7b6bc4575d8372b6531f3a2daf905de599bece627ae01a113412e8032",
+  "dev_hash": "09e42d3a7c448e29c21d77c2b3831677aefedf7e5d5c37062767317c020863b6"
+}

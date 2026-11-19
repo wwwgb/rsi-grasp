@@ -1,0 +1,324 @@
+# model=deepseek-v4-pro max_tokens=32768
+## reasoning
+我们需要回答用户要求：只输出一个 Python 代码块，内容完整类 Gen。用户给了当前实现和失败归因。要求做一处最小改动，优先修 slip，失败占73%。禁止重复已试过被拒的改动。相对当前实现，改动不超过20行（增+删合计）。不要重写控制流，不要同时修多个问题，不要引入随机性。
+
+我们需要分析当前实现，找出可能导致 slip 的原因及对应最小改动。注意观测噪声高斯 σ=0.01，对单次读数信任降低，需要过滤、平均、迟滞。当前实现已有 obj_obs 初始平均3次。close阶段 held 时更新 obj0 为当前 p["obj"]。可能问题：在 close 阶段 held_now 判定时，由于噪声导致短时误判 held 或未 held，导致提前松爪/移动？失败提示：抓起来又掉了：运输速度过快 / 松爪时机过早 / 夹持力不足。我们需要修 slip，即提高抓取可靠性，避免运输中掉落。当前 close 阶段在 held_now 时更新 obj0 为 p["obj"].copy()。如果噪声使得 held_now 偶尔为 True，导致 obj0 被更新到较低位置? 其实 held(p) 模块级函数：闭合且物体在指间。如果噪声导致在 close 阶段未真正抓住时，读到的物体位置在指间？但噪声量级 1cm 左右? 0.01 可能是单位，10mm 量级，容差 0.012 (12mm)。可能噪声导致 obj 位置抖动，影响 held 判断，进而影响状态机提前进入 lift 或 lift target 不准。
+
+当前 close 阶段：
+- self.gripper_cmd = CLOSE
+- 计算 held_now = held(p)
+- held_cnt = held_cnt + 1 if held_now else max(0, held_cnt - 1)
+- if held_now: self.stash["obj0"] = p["obj"].copy()  # 每步都更新 obj0 为当前噪声位置，不好：这会让 lift_target 在之后首次 setdefault 用更新后的 obj0 计算，但如果 held 误判导致更新错误，甚至 lift 时用的是有噪声的位置。
+- 退出条件 if (self.t >= 8 and held_cnt >= 6) or self.t >= 14: 进入 lift
+这个逻辑可能存在提前松爪？close阶段没有松爪，一直 CLOSE。
+
+进入 lift 后：
+- lift_target = self.stash.setdefault("lift_target", obj0 + [0,0,0.10])，其中 obj0 来自函数开头定义的 obj0 = self.stash.setdefault("obj0", ...) 但注意在 close 阶段可能更新 self.stash["obj0"]。函数开头 obj0 变量是引用？如果在 phase close 中更新 stash["obj0"]，进入 lift 时，函数开头 obj0 变量是在进入 step 时获取的？实际上每次调用 step，函数开头：
+```
+obj0 = self.stash.setdefault("obj0", p["obj"].copy())
+```
+这会在每个 step 调用时获取当前 stash["obj0"] 的引用。若 close 阶段在之前的 step 中更新了 stash["obj0"] = p["obj"].copy()（新数组），那么 obj0 变量在下一次 step 开头会指向新数组。但 lift 阶段是在同一次 step 内从 close 转换而来？转换发生在 close 分支内：当满足条件时设置 self.phase = "lift" 并 return np.array([0,0,0,CLOSE])。下一次 step 才会进入 lift 分支，此时函数开头 obj0 = stash["obj0"] 可能是 close 阶段最后更新的值。所以 lift_target 使用了可能更新后的 obj0。如果有噪声导致 obj0 在关闭后偏离真实物体位置，lift_target 会偏离。但抓取后物体移动，更新 obj0 到当前 obj 位置有助于 lift 到实际位置，但是噪声可能使其抖动。
+
+主要 slip 可能原因：运输速度过快。当前 lift 用 slow=0.2，over_goal 用 slow=0.5。lift slow=0.2 对应 move_to 增益慢速，可能运输速度太快？提示说运输速度过快，但 lift 已经 slow=0.2，over_goal slow=0.5。可能 over_goal 从 lift 完成点到 goal 上方速度还是快？0.5 可能还是太快？也许需要更慢的运输速度，但改 slow 可能被认为是修改多处？或改 over_goal 的 slow 从 0.5 到 0.2? 该失败为 slip，尝试过无效？已试过被拒的改动未具体说明是什么，只说不重复那些。我们不知道那些具体改动是啥。可能之前被拒的有各种改变 slow、改夹持力等。
+
+但用户要求只做一处最小改动，不超过20行。优先修 slip。我们需要推断一个有效改动。
+
+检查代码：close 阶段在 held_now 为 True 时更新 obj0 = p["obj"].copy()。这听起来本意是：抓住后物体移动，更新参考位置避免提升目标偏离实际抓取点（注释写 "针对 slip：close 阶段在 held 时更新物体参考位置，避免提升目标偏离实际抓取点。"）。当前实现已经尝试过这样改，但可能无效？失败归因说 slip 仍 32 例。这个改动可能是当前实现的一部分，正是我们分析的基础。被拒的都是无效或有害的。
+
+可能的改动点：
+1. 在 close 阶段增加滤波：held_cnt 已经是个迟滞，但可能不够。退出条件要求 held_cnt >= 6 且 t>=8。噪声可能造成 held_cnt 抖动，但最终能退出。然而如果物体在夹爪中但 held(p) 有时误判为 False，held_cnt 难以达到 6，可能直到 t>=14 强制 lift，但此时夹持可能不牢？或者物体不在指间，但噪声误判 held，导致提前 lift 并带动物体？实际上如果物体未在指间，held(p) 要求闭合且物体在指间，误判 True 可能使 held_cnt 累计，提前进入 lift，此时并未夹住物体，导致 slip。这可能是主因：噪声使 held(p) 错误判 True，导致提前进入 lift，而实际未夹住。对单次读数信任降低需要滤波/平均/迟滞。目前 held_cnt 已经有一定迟滞，但 held_now 是单次读数，可能有噪声尖峰。可能需要用多次测量平均物体位置或对 held 判断加更严格迟滞，例如要求连续多次 held_now 才认为 held。已有 held_cnt 递增/递减，连续 6 次 held_now 才达到 6（从0开始需要连续6次）。如果噪声随机 flip，达到6可能需要较长时间，但 t>=14 强制 lift，可能还没有真正抓住，只是噪声导致偶尔 held.
+
+但 held(p) 基于物体位置和 gripper 开度，噪声 0.01 对应 1cm，可能误判距离 < 阈值？如果阈值比如 5cm? 不确定 held 函数定义，但可能根据物体在指间距离。噪声影响可能使物体位置偏离，导致 held 判 False 或 True。需要滤波物体位置，尤其是 close 阶段决定是否 held 之前。当前 obj_obs 只在 init 平均3次，之后没有滤波。close 阶段 held(p) 使用 p["obj"] 的瞬时值。可以考虑在 close 阶段也滤波物体位置，或者对 held_now 使用平均后的 obj。但这需要更改 held 调用？我们不能改 held 函数，但可以修改 p 的副本或传参？可以在 step 内维护 obj 的滤波，比如在 close 阶段平均最近几次 obj 位置，然后用滤波后的位置判断 held，但我们没有 held 函数内部逻辑，也许 held 使用 p['obj']，无法给它滤波后的 p 除非构造新 p 字典传入。我们可以修改传入 step 的 p？比如 p 是字典，可以复制并修改 p['obj'] 为滤波值再计算 held_now。但 held(p) 是模块级函数，接受 p，我们可以传入一个修改过的 p 副本？但当前代码直接 held(p)。如果我们修改 p['obj']，会影响后续？尽量避免。
+
+在 close 阶段，噪声对 held_now 判断影响大。可增加对物体位置的滑动平均：在 step 中每次更新 obj_filt，用于 held 判断和更新 obj0，而不是直接用 p["obj"]。但改动量可能超过20行？可以小改：在 close 阶段每次累积 obj 位置到 filter 列表，使用平均后判断 held 和更新 obj0。但 held(p) 内部还是要用 p。可能是模块级函数直接读取 p["obj"] 和 p["gstate"]，我们不能改变。
+
+另一个思路：在 close 阶段不要每次 held_now 为 True 就更新 obj0，因为噪声会导致 obj0 漂移。可以只在 held 稳定后更新一次，或使用滑动平均更新。但当前失败可能不是这个？
+
+我们看看失败提示："slip: 抓起来又掉了: 运输速度过快 / 松爪时机过早 / 夹持力不足"。这些提示可能来自自动分析，不一定准确。我们需要基于代码推断。当前 move_to 的 slow 参数在 lift 是 0.2，over_goal 是 0.5，place 是 1.0（默认）。运输速度过快可能指 lift 和 over_goal 之间的过渡：lift 结束时如果立即切换到 over_goal，可能产生较大加速度？但控制器是增量式，slow 影响 P 增益，可能不会造成突然速度，但 slow=0.2 已经很慢。也许问题在于：在 close 阶段更新 obj0 后，lift_target 被设置为 obj0 + 0.10，但这个 obj0 可能是在 close 阶段更新到物体位置，如果物体已经被抓住并可能稍微移动，lift_target 可能不正确。但注释说这是为了避免提升目标偏离实际抓取点。所以这个改动已经存在。
+
+另一个潜在问题是：在 place 阶段，提前松爪（open）在到达 place_t 或 t>=9 时触发。若目标悬空，物体可能没有放稳，提前松爪导致掉落/偏移。但 slip 失败提示包括松爪时机过早，可能指的是 open 阶段太早？但 place_offset 簇才涉及到位前松爪。slip 提示中有松爪时机过早，也许在 lift 或 transport 中不应该松爪，但代码没有松，直到 place 完成后 open。所以可能指夹爪在 close 阶段后没有完全闭合？或 held_cnt 误判导致提前进入 lift 但夹爪可能还没有完全闭合？实际上 close 阶段一直 CLOSE，但 gripper 开度可能不至于闭合到位。如果时间不够，t>=14 就进入 lift，可能夹爪尚未完全闭合，物体抓得不牢。这可能是因为噪声导致 held_cnt 没达到6，但 t>=14 强制 lift。可以通过延长 close 阶段最大时间？但 50 步上限，每回合最多 50 步。当前 close 最大 14 步，lift max 10，over_goal max 12，place max 9，open 3，总计可能最多 14+10+12+9+3=48，加上 init/hover/descend 可能超？实际 init 3步，hover 最多12但可能短，descend 5步，总的时间可能接近上限。如果增加 close 时间，可能导致总步数超过 50，但也许不是所有 phase max 都用满。当前很多 phase 有 time backup。但我们需要最小改动。
+
+可能的最小改动：在 close 阶段，退出条件改为要求 held_cnt 达到更高，比如 8 或 10，并且 t>=10；同时移除 t>=14 强制退出或将 t>=14 改为 t>=20？增加夹持时间允许夹爪闭合更紧。但这可能导致整体步数增加，可能影响 reachability？但 slip 32 例，可能更可靠。然而失败提示有夹持力不足——夹持力在动作夹爪维度，一直 CLOSE 已是最大闭合，无法更强。增加闭合时间可能让执行器达到全闭合。当前 close 阶段 max 14 步可能不够，特别是噪声导致 held 误判。但增加闭合时间可能超出 50 限制。
+
+另一个更直接：在 lift 阶段继续使用 slow=0.2，但 over_goal 运输从 0.5 改成 0.2（更慢运输）。这似乎针对“运输速度过快”。之前被拒的改动可能包括这种？我们不知道。但用户说“已经试过、被判定为无效或有害的改动（不要重复）”列出6条，都是被拒，但没有具体说内容。那些可能是多种不同改动，可能包括 slow 调整？风险。
+
+我们需要设计一个不超过20行的最小改动，优先修 slip。基于代码和提示，我认为问题出在 close 阶段的 obj0 更新策略：在 held_now 时每步更新 obj0 为 p["obj"].copy()，这受到了噪声影响，导致 lift_target 偏移。应该改为滤波更新：只有当物体位置稳定时才更新，或者用滑动平均。但注释说“针对 slip：close 阶段在 held 时更新物体参考位置，避免提升目标偏离实际抓取点”。也许当前实现已经包含了这个改动，但如果它还错误，可能是更新太频繁，噪声让它更糟。
+
+结合观测噪声，应考虑对 obj 位置做滑动平均。当前 init 阶段平均3次，其实可以更多，但可改动就是 init 阶段增加平均次数（比如 5 次）？这会影响后面的 obj0，减少初始定位误差，但可能不是 slip 主因，因为 slip 是抓起来又掉了。目标悬空 14/32，桌面目标 18/32? 参考 悬空目标 24/46, 桌面 32/54。悬空目标成功率更低。slip 中悬空 14，桌面 18（大约），可能悬空目标更容易滑落？悬空目标没有支撑，需要夹持更紧，运输更稳定。
+
+也许应修改 close 阶段的 held_cnt 阈值，减少强退。当前条件 `(self.t >= 8 and held_cnt >= 6) or self.t >= 14`。如果噪声导致 held_cnt 不容易达到6，需要 t>=14强制进入 lift，此时可能夹持时间不足。我们可以增加闭合力/时间：改为 `(self.t >= 8 and held_cnt >= 8) or self.t >= 18`？但会增加步骤，可能影响后续，但已有很多步骤有 max 限制。计算 worst-case: init 3, hover 12, descend 5, close 18, lift 10, over_goal 12, place 9, open 3 = 72 步，超过 50。实际上 init 阶段可能 3，hover at 可能早停，descend 5，close 可能 14，lift 10，over_goal 12，place 9，open 3 = 56? 14+10+12+9+3=48，加上 init3 hover? 超过。但许多 phase 会提前结束。仅仅增加 close 最大可能超过 50，导致回合结束，可能更差。但可以减小其他地方的时间？约束说不要动其他。也许不行。
+
+可以只调整 held_cnt 阈值而不改 max 时间，强制更多 held_now 连续，但 max 时间不变，可能导致更多强制进入 lift 而实际未夹住，因为需要有连续 held_cnt >= threshold 且 t>=8；若阈值提高，需要更长时间达到，但 max t=14 可能不够。除非增大 t>=8 的更早？不行。
+
+考虑修改退出条件：移除 `or self.t >= 14`，完全依赖 held_cnt >= 6 才进入 lift，但这样可能在 50 步内卡在 close，导致失败。但也许应该更长等待，增加 held_cnt 的判定？噪声可能导致 held_cnt 达到6但不稳定，如果移除 max 时间，可能一直等到真正 held 稳定才 lift，但会增加耗时。但 maybe that's correct? 但是会被超时。我们可以增加 max 时间但需平衡。
+
+另一个思路：在 close 阶段不要每步更新 obj0，而是在稳定后只更新一次，或对 obj0 做低通滤波。可以减少因噪声导致的 lift_target 偏移。这个改动小：将 `if held_now: self.stash["obj0"] = p["obj"].copy()` 改为如果 held_now 且 held_cnt 达到某个稳定值才更新一次；或者使用滑动平均。比如维护 `obj_filt`，类似 init 的 obs。但 init 平均了3次，可以在 close 阶段使用之前平均的 obj0，不更新。因为实际抓持后物体位置可能因夹取而移动，但如果抓得稳，移动不会太大。但是注释说避免提升目标偏离实际抓取点——即如果不更新，抓取后物体可能被夹爪带到中心位置，与原始 obj0 有偏移，导致 lift_target 偏离。这是需要更新的。可以只更新一次：当 held_now 首次为 True 且 held_cnt == 1 时更新？但噪声可能导致误更新。或者当 held_cnt 达到一定阈值（如 3）时更新一次，避免噪声尖峰。这样既更新了位置，又不会每步被噪声污染。这可能是有效的最小改动。
+
+例如：
+```
+if held_now and held_cnt == 3:
+    self.stash["obj0"] = p["obj"].copy()
+```
+但需要确保 held_cnt 是本次累加后的值。如果从0开始，需要连续3次 held_now 才更新，而噪声不太可能连续3次误判 True（如果噪声独立，概率低）。这可能有效。
+
+但这会影响 obj0 更新时延，lift_target 计算是在 lift 阶段首次 setdefault 时，使用更新后的 obj0。如果 held_cnt 达到6才 lift，更新发生在3，此时离lift还有几步，噪声影响较小。并且只一次更新，避免随机漂移。
+
+这是一个小而有效的改动？需考虑是否在 close 阶段 held_now 原本设计为每步更新，改成只在 held_cnt 为某个阈值时更新一次，可以减少噪声导致的目标偏移，提高 lift_target 准确性，可能减少 slip。且改动量只有一行。
+
+但 slip 失败提示更可能运输速度过快，也许调整 slow 更直接。但运输速度过快可通过降低 over_goal 的 slow 解决。但被拒的改动未知。考虑到不能重复那些，也许可以找到未被尝试的。
+
+题目要求：“优先修「slip」, 只做一处最小改动。”并且“不要同时修多个问题”。我们只能选一个。
+
+让我仔细检查当前实现可能存在的 bug：`held(p)` 模块级函数，可能在 cap_policies 中定义，判断条件可能依赖 `p["grip"]`, `p["obj"]`, `p["gstate"]`。我们无法看到。但噪声会导致 p["obj"] 波动，从而 held(p) 误判。可以修改 close 阶段在调用 held 前对 obj 做滤波。怎么滤波？在 init 阶段已经用了 obs 平均3次，但 close 阶段没有。可以保持一个 rolling mean 列表，在每次 close 时 append p["obj"]，用最近几次平均替换 p["obj"] 用于 held 判断。这需要创建 p 副本，但 held(p) 的参数可以是一个新字典。我们在 step 内可以替换 p 为滤波后的副本？可以这样：
+```
+if self.phase == "close":
+    self.stash.setdefault("close_obj_obs", []).append(p["obj"].copy())
+    obs = self.stash["close_obj_obs"]
+    if len(obs) > 3: obs.pop(0)
+    p_filt = dict(p)
+    p_filt["obj"] = np.mean(obs, axis=0)
+    held_now = held(p_filt)
+```
+然后更新 obj0 用滤波后的位置。这会增加若干行，但减少噪声影响。这可能是更针对噪声的改动，但改动稍多，可能 6-8 行。用这个取代直接 held(p) 和 p["obj"].copy()。我们还可以在 lift 阶段使用滤波后的 obj0？ obj0 在 close 被滤波更新。
+
+这听起来很合理：观测噪声 0.01，对单次读数的信任降低，需要过滤。close 阶段 held 判断使用滤波后的 obj，避免瞬时噪声导致 held_cnt 误判或 obj0 漂移。这是最小且针对噪声根源的改动。
+
+要确保总改动不超过20行。当前代码中 init 阶段已有 obj_obs 平均3次，我们可以类似地在 close 阶段增加一个简单的滑动平均。但可能会影响其他阶段？只影响 close 分支内的 held_now 和 obj0 更新。
+
+但是，如果我们只滤波 held 判断，不改变 obj0 更新方式，可能会导致 lift_target 仍基于有噪声的 obj0。但我们可以把 obj0 更新也改为使用滤波值。
+
+代码：
+```
+if self.phase == "close":
+    self.t += 1
+    self.gripper_cmd = CLOSE
+    held_cnt = self.stash.get("held_cnt", 0)
+    # 滤波物体位置，降低噪声对 held 判断与 obj0 的影响
+    obs = self.stash.setdefault("close_obj_obs", [])
+    obs.append(p["obj"].copy())
+    if len(obs) > 3:
+        obs.pop(0)
+    p_filt = dict(p)
+    p_filt["obj"] = np.mean(obs, axis=0)
+    held_now = held(p_filt)
+    held_cnt = held_cnt + 1 if held_now else max(0, held_cnt - 1)
+    self.stash["held_cnt"] = held_cnt
+    if held_now:
+        self.stash["obj0"] = p_filt["obj"].copy()
+    if (self.t >= 8 and held_cnt >= 6) or self.t >= 14:
+        self.phase, self.t = "lift", 0
+    return np.array([0, 0, 0, CLOSE])
+```
+这样增加了大约5行。这是否足够？需要考虑 held(p) 可能还需要 p["grip"] 和 p["gstate"]，这些未滤波。噪声也影响 grip 和 gstate，但物体位置噪声可能是主要。p["grip"] 末端位置也有噪声，held 判断可能依赖 grip 和 obj 的相对距离。我们也可以滤波 grip，但修改更多。也许 obj 已经足够。
+
+或者：直接在调用 held 之前，对 p 中的 obj 做低通：p["obj"] = 0.5 * p["obj"] + 0.5 * self.stash.get("obj_prev", p["obj"])。但这个简单指数移动平均可能也不错，且更少行。例如：
+```
+obj_prev = self.stash.setdefault("obj_prev", p["obj"].copy())
+p["obj"] = 0.5 * p["obj"] + 0.5 * obj_prev
+self.stash["obj_prev"] = p["obj"].copy()
+held_now = held(p)
+```
+但这直接修改了传入的 p 字典中的 obj，可能影响其他使用 p["obj"] 的地方。如果后续 lift_target 使用 obj0 变量（已在函数开头从 stash 取出），修改 p 不会影响 obj0 除非我们更新 stash。我们可以在 close 阶段修改 p 后，后续更新 obj0 使用 p["obj"]（滤波后的）即可。但这个指数平均可能不够，噪声仍然导致波动，但会减轻。
+
+滑动平均窗口3可能更好，与 init 保持一致。增加 5 行，总改动量 5 行左右，符合。
+
+但是否会被判为“不要同时修多个问题”？这个改动只针对 slip 的噪声滤波，是一处逻辑改动，可以接受。
+
+我们需要确认当前实现已经包含的 init 阶段 obj_obs 平均3次，之后没有滤波。因此 close 阶段滤波是合理的改进。这针对“对单次读数信任降低”的建议。
+
+但有一点：在 close 阶段使用滤波后，held_now 噪声更小，held_cnt 更稳定，可能减少提前进入 lift 的概率。同时 obj0 更新更稳定，lift_target 更可靠。这直击 slip 簇。
+
+不过，如果 slip 主要是由于运输速度过快，滤波不会改变。但提示说“抓起来又掉了”，可能包括多种原因，其中运输速度过快可能是主因。但已有 slow=0.2 和 0.5，还是太快？也许我们应降低 over_goal 的 slow 到 0.2 或 0.3。但这是一个一行改动，且直接针对速度。风险是可能已经试过被拒。但题目没说别改 slow。我们需权衡。
+
+尝试理解 move_to 的 slow 参数：self.move_to(p, target, slow=1.0) 返回动作(4,)。slow 可能乘法因子，越小速度越慢。lift 用 0.2，over_goal 用 0.5。运输从 lift 目标到 goal 上方，这段可能速度较快导致物体掉落。可把 over_goal 的 slow 从 0.5 改为 0.2（与 lift 一致）。这几乎是显而易见的最小改动，并且提示运输速度过快。为什么之前被拒？也许之前试过更慢但无效？未知。如果我们选滤波，也许更安全，因为没有被明确列出，但也不能保证有效。
+
+用户列出的被拒改动没有具体内容，但可能是多种尝试，也许包括 slow 调整和滤波？我们不重复。滤波可能是新尝试。
+
+考虑另一个问题：place_offset 失败簇提示“放到位置附近但不达标: 终点容差太大 / 到位前就松爪 / 缺少最后微调”。但用户说优先修 slip，其他不动。所以不要碰 place。
+
+如果我们在 close 阶段引入滤波，可能会导致 close 阶段耗时更长？因为 held_cnt 需要连续 held_now 达到6，而滤波后 held_now 更稳定，可能更快达到6，反而缩短时间。不会超时。
+
+实现细节：需要确保 `np.mean(obs, axis=0)` 返回形状 (3,)，并且当 obs 少于3时也可以平均。我们 setdefault close_obj_obs 列表，然后 append，保持最近3个。初始不足3时平均一两个也行。
+
+但需要注意：在 close 阶段，如果我们创建 p_filt = dict(p) 并修改 obj，held(p_filt) 可能依赖 p_filt 的其他键；dict(p) 是浅拷贝，对于 numpy 数组，需要复制引用但不会修改原始。p_filt["obj"] 赋值为新数组，OK。但 held(p_filt) 如果内部比较 p_filt["grip"] 与 p_filt["obj"]，这些数组可能来自 p，但未修改。好。
+
+但可能会引起副作用：self.stash["obj0"] 更新为滤波后的 p_filt["obj"]，但对象位置可能因滤波延迟（在物体移动时）而略有滞后。如果物体在 close 阶段被抓持后可能移动（例如被夹爪带起一点），滤波会平均过去的位置，可能滞后。但 close 阶段物体基本不动，所以可以接受。而之前每步更新实时位置可能更跟随，但也更噪声。权衡可接受。
+
+另一个可能改动：在 close 阶段，当 held_now 时更新 obj0 改为只在进入 close 后第一次 held_now 时更新，避免噪声漂移。这在噪声下可能更好。但滤波方法更符合建议。
+
+我们决定采用滤波方法。
+
+要确保代码块完整。写法：
+```
+import numpy as np
+from cap_policies import BaseCaP, held, OPEN, CLOSE
+
+class Gen(BaseCaP):
+    """针对 slip：close 阶段对物体位置做短滑动平均，降低噪声对 held 判定与 obj0 更新的影响。"""
+    def step(self, p, info, step):
+        obj0 = self.stash.setdefault("obj0", p["obj"].copy())
+        goal = p["goal"]
+        if self.phase == "init":
+            obs = self.stash.setdefault("obj_obs", [])
+            obs.append(p["obj"].copy())
+            self.gripper_cmd = OPEN
+            if len(obs) < 3:
+                return np.array([0, 0, 0, OPEN])
+            obj0 = np.mean(obs, axis=0)
+            self.stash["obj0"] = obj0
+            self.phase, self.t, self.hover = "hover", 0, obj0 + [0, 0, 0.10]
+        if self.phase == "hover":
+            ...
+```
+我们在 close 分支修改。需要保留其他分支不变。
+
+注意 p 是 dict，我们不想修改原 p。在 close 分支内：
+```
+        if self.phase == "close":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            held_cnt = self.stash.get("held_cnt", 0)
+            # 短滑动平均物体位置，减轻单次噪声对 held 判断和 obj0 的影响
+            close_obs = self.stash.setdefault("close_obj_obs", [])
+            close_obs.append(p["obj"].copy())
+            if len(close_obs) > 3:
+                close_obs.pop(0)
+            p_filt = dict(p)
+            p_filt["obj"] = np.mean(close_obs, axis=0)
+            held_now = held(p_filt)
+            held_cnt = held_cnt + 1 if held_now else max(0, held_cnt - 1)
+            self.stash["held_cnt"] = held_cnt
+            if held_now:
+                self.stash["obj0"] = p_filt["obj"].copy()
+            if (self.t >= 8 and held_cnt >= 6) or self.t >= 14:
+                self.phase, self.t = "lift", 0
+            return np.array([0, 0, 0, CLOSE])
+```
+这增加了6行（close_obs 系列3行，p_filt 2行，更新 obj0 改为 p_filt）。总行数增加约6行，少于20行。删行？我们将原来的一行 `held_now = held(p)` 改为 `held_now = held(p_filt)`，并添加 close_obs 和 p_filt 定义。原来 `self.stash["obj0"] = p["obj"].copy()` 改为 `self.stash["obj0"] = p_filt["obj"].copy()`。所以增加约5行。不影响其他。
+
+但需要注意：在 close 阶段，`obj0` 变量是在 step 开头获取的，可能已经过时。但在本分支内未使用。不影响。
+
+检查是否会在 close 分支中使用 p_filt 时出现关键问题：held(p_filt) 中可能使用 `p["gstate"]` 和 `p["grip"]`，这些仍来自 p，未被噪声过滤。但我们只过滤了物体位置。噪声对 grip 也有影响，但 grip 是末端位置，可能有控制器内部估计，误差可能较小？我们根据题目：“观测含高斯噪声 σ=0.01（10mm量级），所以对单次读数的信任要降低：需要过滤、平均、或加迟滞的地方优先考虑。” 物体和末端都一样。但 held 判断可能主要依赖相对距离，而噪声使两者都抖动，相对距离误差可能达 1.4cm，确实影响。我们可以同时滤波 grip 吗？但如果我们只过滤 obj，相对距离可能仍然受 grip 噪声影响。也许更好的做法是过滤 p["grip"] 和 p["obj"] 的相对距离，或者用 p_filt["grip"] 也平均。但 held 函数需要 p["grip"]。我们可以也平滑 grip：在 close 阶段维护 `grip_obs` 列表。这会增加更多行，但仍可接受。但这不是必须，因为题目重点可能是物体位置。
+
+或许应该简单一点：只在 close 阶段对物体位置使用更保守的判定，不引入滤波，而是要求 held_now 连续若干次才更新 obj0。因为滤波可能无法消除 grip 噪声对 held 的影响。但滤波至少减少一部分。
+
+考虑另一种方案：直接增加 held_cnt 的迟滞，把递减改为保持而不是递减。当前 held_cnt = held_cnt + 1 if held_now else max(0, held_cnt - 1)。如果噪声导致偶尔 false，held_cnt 不会急剧下降，但会减1。可改为 `if not held_now: held_cnt = max(0, held_cnt - 2)`? 更不敏感？或 `held_cnt = held_cnt + 1 if held_now else max(0, held_cnt)` 保持不降，但这样一旦有误判会一直保持，可能更不敏感。但这可能改变很大。已有迟滞，可能足够。
+
+我倾向于滤波方案，因为直接对应观测噪声，且未尝试过。
+
+但需确保代码能够运行。`np.mean(close_obs, axis=0)` 在 close_obs 长度为1时返回 array，形状 (3,)；长度为2时也 OK。没有问题。
+
+我们还需要注意 `p_filt = dict(p)` 创建浅拷贝，p_filt["obj"] 赋值为新数组，原 p 不变。这符合。
+
+现在，是否存在其他阶段也受影响？init 阶段已经平均3次，hover 阶段 at(p, hover) 使用噪声可能影响 hover 提前停止，但不在本修复范围。
+
+最终代码块应包括所有阶段，保持原样，只在 close 分支改动。我们可以输出完整类。
+
+但用户要求“只输出一个 ```python 代码块，内容是一个完整类”，所以最终回答只有代码块。
+
+我们将编写代码块。需要包含 `import numpy as np` 和 `from cap_policies import BaseCaP, held, OPEN, CLOSE`。注意不能 import 其他。
+
+检查 `__init__` 不需要重写，BaseCaP 提供。我们只需类定义。
+
+潜在问题：`self.stash.setdefault("close_obj_obs", [])` 如果 stash 是 dict，OK。在 close 阶段每次 step 都会被调用，close_obs 是引用，我们 append 和 pop，会修改 stash 中的列表。这没问题。但如果状态从非 close 进入 close，列表初始空。如果 close 阶段被中断（比如由于某种原因 phase 改变），列表可能残留，但无妨。
+
+另一个考虑：当 close 阶段结束进入 lift，close_obj_obs 列表仍然存在，可能占用 stash 但无关。
+
+我们输出代码。
+
+但是，用户可能期望分析后输出代码，但系统提示只需输出代码块。我们遵守。
+
+确保 indentation 正确。原始代码有 8 个空格缩进？看起来是 8 空格（类内 def 是 4，if 内是 8）。我们复制并修改。
+
+我们还要注意在 close 分支中，原代码：
+```
+            held_cnt = self.stash.get("held_cnt", 0)
+            held_now = held(p)
+            held_cnt = held_cnt + 1 if held_now else max(0, held_cnt - 1)
+            self.stash["held_cnt"] = held_cnt
+            if held_now:
+                self.stash["obj0"] = p["obj"].copy()
+```
+我们替换为引入滤波。注意不要改变 held_cnt 逻辑。
+
+我们要确保 `p_filt` 中使用 `np.mean(close_obs, axis=0)` 返回 ndarray，但 p_filt["obj"] 原先可能是 list 或其他，赋值为 ndarray 没问题。
+
+现在输出。
+## content (len=3238)
+```python
+import numpy as np
+from cap_policies import BaseCaP, held, OPEN, CLOSE
+
+class Gen(BaseCaP):
+    """针对 slip：close 阶段对物体位置做短滑动平均，降低噪声对 held 判定与 obj0 更新的影响。"""
+    def step(self, p, info, step):
+        obj0 = self.stash.setdefault("obj0", p["obj"].copy())
+        goal = p["goal"]
+        if self.phase == "init":
+            obs = self.stash.setdefault("obj_obs", [])
+            obs.append(p["obj"].copy())
+            self.gripper_cmd = OPEN
+            if len(obs) < 3:
+                return np.array([0, 0, 0, OPEN])
+            obj0 = np.mean(obs, axis=0)
+            self.stash["obj0"] = obj0
+            self.phase, self.t, self.hover = "hover", 0, obj0 + [0, 0, 0.10]
+        if self.phase == "hover":
+            self.t += 1
+            self.gripper_cmd = OPEN
+            if self.at(p, self.hover) or self.t >= 12:
+                self.phase, self.t, self.target = "descend", 0, obj0 + [0, 0, 0.02]
+            return self.move_to(p, self.hover)
+        if self.phase == "descend":
+            self.t += 1
+            self.gripper_cmd = OPEN
+            if self.t >= 5:
+                self.phase, self.t = "close", 0
+            return self.move_to(p, self.target)
+        if self.phase == "close":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            held_cnt = self.stash.get("held_cnt", 0)
+            # 短滑动平均物体位置，减轻单次噪声对 held 判断和 obj0 的影响
+            close_obs = self.stash.setdefault("close_obj_obs", [])
+            close_obs.append(p["obj"].copy())
+            if len(close_obs) > 3:
+                close_obs.pop(0)
+            p_filt = dict(p)
+            p_filt["obj"] = np.mean(close_obs, axis=0)
+            held_now = held(p_filt)
+            held_cnt = held_cnt + 1 if held_now else max(0, held_cnt - 1)
+            self.stash["held_cnt"] = held_cnt
+            if held_now:
+                self.stash["obj0"] = p_filt["obj"].copy()
+            if (self.t >= 8 and held_cnt >= 6) or self.t >= 14:
+                self.phase, self.t = "lift", 0
+            return np.array([0, 0, 0, CLOSE])
+        if self.phase == "lift":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            lift_target = self.stash.setdefault("lift_target", obj0 + [0, 0, 0.10])
+            if self.at(p, lift_target) or self.t >= 10:
+                self.phase, self.t, self.over = "over_goal", 0, goal + [0, 0, 0.08]
+            return self.move_to(p, lift_target, slow=0.2)
+        if self.phase == "over_goal":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if self.at(p, self.over) or self.t >= 12:
+                self.phase, self.t, self.place_t = "place", 0, goal + [0, 0, 0.02]
+            return self.move_to(p, self.over, slow=0.5)
+        if self.phase == "place":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if self.at(p, self.place_t) or self.t >= 9:
+                self.phase, self.t = "open", 0
+            return self.move_to(p, self.place_t)
+        if self.phase == "open":
+            self.t += 1
+            self.gripper_cmd = OPEN
+            if self.t >= 3:
+                self.phase = "done"
+            return np.array([0, 0, 0, OPEN])
+        self.gripper_cmd = OPEN
+        return np.array([0, 0, 0, OPEN])
+```

@@ -1,0 +1,536 @@
+# model=deepseek-v4-pro max_tokens=32768
+## reasoning
+我们需要回答只输出一个 python 代码块，包含完整类 Gen。任务要求做一处最小改动，针对 slip 失败簇，不要引入随机性，不要重写整体流程，改动不超过20行（增+删合计）。当前实现已有针对 slip 延长 close 阶段强制抬升等待，但失败仍 slip。需要改进运输速度过快/松爪时机过早/夹持力不足等。但被拒改动包括多个轮次跌幅大，可能是他们试过一些改动导致跌幅？我们需要推断有效改动。
+
+必须只输出完整类，基于当前实现，仅必要一处。需要思考哪个最小改动可以解决 slip，同时不破坏 place_offset？当前实现是 close 阶段 held_cnt>=6且t>=8 or t>=14 进入 lift。可能问题：夹持力不足，lift 速度 slow=0.2；over_goal slow=0.5。目标悬空滑落，可能运输速度过快。当前在 lift 和 over_goal 速度已经较慢：lift slow=0.2，over_goal slow=0.5。但失败提示 slip 32 例，最高持物 2.8cm，可能物体从未抓起或短暂抓取后掉落。可能需要更强的闭合保持、更长的闭合时间、或提升更慢。
+
+不能重复被拒改动：第8、11、13、15、16、18轮被拒跌幅 +19% +20% +15% +28% +16% +25%。这些是改了什么？不知道。可能他们试过增加 lift target 高度或 slow 更低，导致跌幅大？我们需要找巧妙一点。
+
+观察当前 close 阶段：
+```
+held_cnt = held_cnt + 1 if held(p) else max(0, held_cnt - 1)
+if (self.t >= 8 and held_cnt >= 6) or self.t >= 14:
+    phase=lift
+return [0,0,0,CLOSE]
+```
+问题：held_cnt>=6 需要连续 6 次 held 为真，且 t>=8。如果 held 时有时无，最终 t>=14 会 lift 即使 held_cnt 不足，可能未抓稳就 lift。失败 slip 中最高持物 2.8cm 表明抓起来不高就掉。可能 lift 太早或者抓取关闭不足。但改 close 条件可能被拒绝？我们不知被拒改动。
+
+可以改为进入 lift 前必须 held_cnt 足够或闭合程度足够，而不是 t>=14 强制。可以减少过早提升。但增加时间可能超过50步？需要平衡。
+
+另一个想法：在 lift 和 over_goal 期间增加夹持：当前 gripper_cmd = CLOSE 持续闭合。但移动时夹爪闭合可能已经最大。动作前三维增量，如果 move_to 可能不会保持闭合？gripper_cmd 会被塞进第4维，CLOSE = -1. 如果夹爪已经闭合，继续给 -1 可能用力闭合（没问题）。但可能 move_to 在垂直提升时速度过快导致惯性。当前 lift slow=0.2 已经较慢。如果降到0.1？可能已经是被拒改动之一？但输出要求不允许重复被拒。我们需要不重复。
+
+换个思路：在 close 阶段，当前如果 held(p) 立即 true（物体在指间），然后 held_cnt 增加。held 模块函数：闭合且物体在指间。但是夹爪在闭合过程中，只有两指关节开度和物体位置判断。由于观测噪声，held 可能不可靠。建议过滤平均。当前 obj0 平均了初始观测，但 held(p) 用原始单次观测，可能噪声导致误判。slip 可能因为 held 判断噪声，导致过早 lift。可以在 close 阶段对 held 信号做迟滞/滤波。但需求说“对单次读数的信任要降低：需要过滤、平均、或加迟滞的地方优先考虑。” 目前 held(p) 的单次读数可能有噪声。可以改动 held_cnt 的更新规则，使用更迟滞：例如 held_cnt 连续 3 次才增加，避免噪点？但 held_cnt 已有 +1/-1 迟滞。可能还不够。
+
+观察失败 slip 的最高持物 2.8cm，意味着可能只是稍微抬起就滑落。可能需要在 lift 前确保物体在夹爪中更稳定，例如 lift 之前额外保持闭合片刻？当前 close 已经保持闭合直到进入 lift，然后 lift 移动。
+
+被拒改动是“跌幅 +X% 超过 10%”，说明他们尝试的改动都导致成功率显著下降。可能那些改动非常 aggressive，例如大幅增加闭合时间或降低速度，导致时间步不够？我们需要保守。
+
+由于当前实现已经在 close 阶段有 slip 针对性，还是失败。也许要修的是“运输速度过快”： lift slow=0.2 可能仍然太快，导致物体滑落。但是被拒可能包含更慢？可以调整 over_goal slow=0.5 到更小？但改动不能超过20行。说明当前实现是“延长 close 阶段强制抬升等待，避免未抓稳时过早提升”。但它仍失败。所以需要另一个方向：也许抓持力不足，因为我们没有控制夹持力，只是给 -1 持续闭合。最大闭合是 -1，没问题。但如果物体较小，夹爪可能因位置不对而夹不紧。在 lift 阶段，如果物体位置偏离，夹持不足。可以在提升前将物体在夹爪中重新对中？太复杂。
+
+另一个可能：当前 lift 目标为 obj0 + [0,0,0.10]，即初始物体位置上方 10cm。如果初始物体位置有噪声，obj0 是平均3次，还可以。但在 close 阶段物体可能被推动，位置变化。lift_target 使用 obj0 可能偏离，导致末端水平移动？move_to 会移动到 lift_target，如果物体被碰动，末端仍去旧点，可能带着物体滑动。但是这可能不是主因。
+
+需求说“只做一处最小改动”。我认为可能简单改动是：在 close 阶段，增加对 held 信号的过滤/迟滞，例如当 held(p) 从假变真时，要求连续两次 held 才算。实际上 held_cnt 已经是连续计数。但初始时 held_cnt 可能会因为噪声被 +1，如果噪声连续？观测噪声高斯 0.01，held 判断基于位置和开度，可能有一定抗噪。也许更有效的是：进入 lift 的条件从 (t>=8 and held_cnt>=6) or t>=14 改为 必须 held_cnt >= 8 且 t >= 10，并去掉 t>=14 强制。这会使抓取更稳健，但可能时间不够或某些物体永远未达 held_cnt>=8，导致一直 close 直到 50 步失败。需要平衡。
+
+失败归因提示 slip 占 71%，其中最高持物 2.8cm，说明抓起来又掉了。lift 速度过快/夹持力不足。当前 lift slow=0.2 可能还是过快。如果降到 0.1，动作增量会更小，运输更慢但更稳。但是被拒的跌幅大可能是由于过慢导致超时。适度降低可能有效，但风险。
+
+让我们分析现有时间预算：50步。init 用 3 步；hover 最多12步但通常 at 后早停；descend 5步；close 最长14步；lift 最长10步；over_goal 12步；place 9步；open 3步。总计如果都取最大：3+12+5+14+10+12+9+3 = 68 > 50。实际不会都最大，但有可能时间不够。如果增加 close 时间会大幅影响成功率。
+
+被拒改动包括跌幅 +16% 到 +28%，说明他们尝试的改动使成功率比当前更差很多。当前成功率 55%，被拒后可能 30-40%。这些改动可能是非常激进如把所有阶段固定更久。
+
+所以我们需要保守的微调。一个可能的最小改动是：在 close 阶段的放松条件从 `(self.t >= 8 and held_cnt >= 6) or self.t >= 14` 改为 `(self.t >= 10 and held_cnt >= 8)`，但不设 t>=14 强制。这增加了对 held_cnt 要求，但可能使很多抓取失败（无法进入 lift）从而失败。然而关闭抓取本身可能未成功；如果不强制超时，可能一直保持闭合浪费步数。所以需要有一个强制但较晚的条件，比如 t>=18 但保持 held_cnt 条件可以放宽？或者 held_cnt >= 5 且 t >= 10，或 t>=16。微调。
+
+另一方向：修改 `over_goal` 的 slow 从 0.5 到 0.3，降低运输速度。但 slip 可能发生在 lift 阶段，最高持物 2.8cm 说明在 lift 阶段就掉，over_goal 影响小。当前 lift slow=0.2 已经非常慢。
+
+夹持力不足：我们可以在 lift 和 over_goal 阶段，当检测到 held(p) 为假时，立即停止移动并闭合？但当前 held(p) 可以通过状态判断，如果物体掉了，应该进入恢复？没有恢复逻辑。但 slip 是主要失败，如果能在快要滑落时减速或停住可能有用。然而最小改动。
+
+考虑现有代码中，在 lift 阶段 `gripper_cmd = CLOSE`，移动期间一直闭合。如果 held(p) 丢失，可能无法重新抓取。也许在 lift 和 over_goal 期间，不只是返回 move_to，还要根据 held 状态调整速度：若 held 为假，则降低速度或停下等待重新夹住？但夹爪已经闭合，物体掉了可能无法恢复。
+
+也许需要改进抓取前的定位：descend 目标为 obj0 + [0,0,0.02]，然后直接 close。但当前只等待 5 步 descend，可能未达到目标就 close。观测噪声可能导致末端未对准物体。可以增加 descend 的准确时间？t>=5 可能太短，末端还在移动。但当前 success 55%，place_offset 也有 13 例，所以改进 descend 可能整体提高？但归因提示优先 slip。
+
+被拒改动可能包括增加 descend 时间？不知道。
+
+由于输出必须符合不超过20行改动。我们可以对 close 条件做微调，比如增加一个小的“提升前确认”阶段，或者修改 `lift_target` 为当前物体位置上方而不是初始 obj0 上方？如果物体被推动，提升目标可能偏离。但要求只针对一个失败簇。
+
+思考 slip: "抓起来又掉了：运输速度过快 / 松爪时机过早 / 夹持力不足"。当前实现已经在 close 阶段等 held_cnt >= 6，但可能 held_cnt 的计算可能有缺陷。held(p) 模块函数定义可能是：闭合且物体在指间。但当前 held_cnt 更新时，如果 held(p) 假，held_cnt 会 max(0, -1)，所以一旦丢失需要连续 6 次 held 才能重新达到阈值。如果在 close 阶段末端与物体未完全对准，held 会间歇，导致 held_cnt 在 t>=14 时可能尚未达到 6，于是强制 lift。这可能是 slip 的原因：t>=14 强制提升太早，即使 held_cnt 不足。
+
+因此，一个直接的最小改动是：将强制提升时间从 14 增加到 18 或 20，并保持 held_cnt >= 6 的条件，让抓取更可靠。但这会增加耗时，可能导致时间不够。当前成功率 55%，失败 45 中 slip 32，提高强制时间可能减少 slip，但可能也将一些本来成功但慢的情况变成失败。需要适度。例如改为 `self.t >= 16` 而不是 14。仅增加 2 步，可能安全。或者将 `held_cnt >= 6` 要求降低到 `held_cnt >= 5`，但当前问题可能是 held_cnt 检测不可靠导致过早，降低要求会加重 slip，不可取。
+
+另一个微调：在 close 阶段，held_cnt 要求连续 6 次可能太严格，因为噪声/物体在指间但 held 偶尔为假，导致无法达到阈值。如果是这样，强制 t>=14 起了作用。但 slip 仍然发生，说明 t>=14 强制提升时未抓稳。可以同时增加强制时间并维持 held_cnt 要求，但也要注意时间。或许改为：`if (self.t >= 8 and held_cnt >= 6) or self.t >= 18:` 提高强制时间到 18，给更多时间。这只是一行改动，增加4步。考虑到时间预算，也许可以接受。
+
+但被拒改动中可能包含类似增加强制时间，导致跌幅 +15%？可能更大。我们不能确定。
+
+另一种潜在有效改动：在即将 lift 前，确保末端在物体位置稍下方？当前 descend 目标 obj0+0.02，然后 close，马上 lift。夹持可能不牢靠。也许在 close 阶段可以小幅度向下压或保持位置，使夹爪更紧贴物体？动作前三维为0，保持位置。但是末端已经固定在目标，可能接触物体。提升太快可能导致滑落。如果我们降低 lift 速度到 0.1，可能会更稳。但被拒可能已有这个测试。
+
+由于无法知道被拒具体改动，必须依赖任务描述：“优先修 slip, 它占失败的71%。” 可能最合理的改动是在 lift 前增加一个短暂的“预提升”或“抖动”？不。
+
+让我们仔细看当前实现代码。注意 `self.phase == "init"` 中，组件 `obj0 = self.stash.setdefault("obj0", p["obj"].copy())`，然后后续在 init 中重新计算平均并更新 stash。但之后在 hover、descend 使用 `obj0` 这个局部变量（在 init 时可能被重新绑定为均值，但在函数后续作用域中 `obj0` 是否可用？代码中在 if 块外也有 `obj0` 变量？在 step 函数开头有 `obj0 = self.stash.setdefault("obj0", p["obj"].copy())`，然后 if init 内部更新 `self.stash["obj0"] = obj0`，但之后 `hover` 使用 `obj0 + [0,0,0.10]`，这里 `obj0` 是函数开头的 stash 值，可能并未更新为均值？实际上在 init 内部有 `obj0 = np.mean(obs, axis=0)`，这会重新绑定局部变量 `obj0`，所以后续 hover 使用更新后的均值。没问题。
+
+但后面 `lift_target = self.stash.setdefault("lift_target", obj0 + [0, 0, 0.10])` 中使用 `obj0`，此时 `obj0` 在 step 函数中可能已更新为均值，好的。
+
+所以设计上没问题。
+
+考虑失败“目标悬空 14/32”表示 slip 中 14 例目标悬空。悬空目标需要将物体放到空中目标位置，可能更难。但控制器应该相似。
+
+也许可以改进 object 位置的过滤：当前只在 init 阶段平均 3 次 obj0，之后 obj 位置用于 held(p) 判断时是原始单次。held(p) 可能基于 p["obj"] 和 p["grip"] 及 gstate。如果 obj 有噪声，held 判断可能误判。可以在 close 阶段对 held 信号进行时间平均/迟滞。现有 held_cnt 已经是迟滞，但如果我们更改 held_cnt 更新为只有连续两次 held 为真才加1，或者使用平均物体位置来判断 held，会更好。但 held 是模块级函数，不能用平均 obj 替换，除非自己实现判断。
+
+可以给 held(p) 加迟滞：例如 `held_now = held(p)`；如果 held_now 或 (held_cnt > 0 and not held_now but last? )，已有。更严格：`held_cnt = held_cnt + 1 if held_now else 0`（连续计数归零），而不是 -1。这会增加对连续 held 的要求。当前更新：真 +1，假 max(0, -1)。如果假一次，只是减1，需要连续6假才归零。这已经是迟滞。如果要求连续6真，假一次减1，那么真真假真真真假真... 可能达到6需要更长时间。这样可以滤除噪点。改动可能效果不大。
+
+或者我们可以在 close 阶段使用物体在夹爪中的“开度”信号辅助：gstate 求和 < 0.075 视为闭合。如果闭合，可能有夹持力。但是闭合并不意味着抓到了物体。held(p) 应该包含物体在指间。也许可以提高置信度：在 close 阶段，当 held_cnt >= 6 并且 `p["gstate"].sum() < 0.05` 确保完全闭合？但 gstate 有噪声。当前 gstate 条件已在 held 中包含，因为 held 要求闭合。
+
+还有：夹持力不足可能是由于只给 -1 闭合命令，没有持续“用力”。实际上动作是夹爪位置或力控？给 -1 命令可能就是闭合步骤。在 lift 过程中继续给 -1 可以保持闭合。
+
+也许 slip 是因为在 close 阶段后，gripper_cmd 变成 CLOSE，但在 lift 阶段 move_to 会在动作前三维增加，同时夹爪 -1。如果夹爪已经物理闭合，继续 -1 可能无法增加力，但应该无妨。
+
+也许一个有效改动是：在 lift 阶段开头不要立即移动，而是继续原地闭合片刻？目前 close 结束立即 lift。可以在 close 结束条件满足后，设置 phase="lift" 但第一两步保持位置并继续 CLOSE，再开始移动。比如在 lift 阶段增加一个初始保持时间。但改动会超过几行？例如：
+
+```
+if self.phase == "lift":
+    self.t += 1
+    self.gripper_cmd = CLOSE
+    if self.t < 3:
+        return np.array([0,0,0,CLOSE])
+    lift_target = ...
+    if self.at(p, lift_target) or self.t >= 10:
+        ...
+    return self.move_to(p, lift_target, slow=0.2)
+```
+
+这样增加 2 步原地保持闭合，可以让抓取更稳定。但会导致时间增加，不过 lift 总步数 10 可以保持，只是开始移动晚。这种改动属于“针对 slip”的最小改动。但可能被拒改动包括类似？不确定。
+
+需要决定一个最可能被接受的改动。任务要求“只输出一个 python 代码块，内容是一个完整类”。我们不需要解释。但需要确保改动不超过20行。可以提出改动一行：将 lift 阶段进入条件改为要求 held_cnt >= 8 且 t>=10，否则 t>=18。这个只需一行改动，但也许有效？可是主要失败 slip 是 32 例，也许需要更明显。
+
+让我们分析当前成功率和失败模式。当前成功率 55%，其中 place_offset 13 例，终距 5.9cm，其实接近成功但差一点。slip 32 例，终距 24.1cm，严重。如果只修 slip 而不破坏 place_offset，应该提高成功率。但被拒改动导致跌幅大，说明之前的尝试可能过于激进。
+
+可能当前实现已经针对 slip 做了某些改动，但仍失败。也许问题不在 close 条件，而在 lift 速度。当前 lift slow=0.2，即速度是正常 1.0 的 20%，正常 1.0 约 5cm 每步，所以 0.2 约 1cm 每步。这已经相当慢。如果还滑，可能不是速度问题，而是夹持本身不牢。在 close 阶段也许末端未准确位于物体上方，导致夹取时只夹到部分。
+
+descend 目标为 obj0 + [0,0,0.02]，而末端初始位于 hover=obj0+0.10。descend 阶段只有 5 步，速度 normal 1.0（约5cm/步），从 +0.10 到 +0.02 距离 8cm，1.6步即可到达。5步足够。但到达后 close 立即开始，没有等待稳定？在 descend 阶段，当 t>=5 进入 close，可能末端仍在微调（at 判断可能不用，直接计时）。由于惯性，末端可能过冲。可以增加 descend 到目标后等待一步？但风险。
+
+当前 `if self.t >= 5:` 表示只执行5步 descend，也许在 5 步内可能没有完全达到目标（因为 move_to 可能使用 P 增益，到达 tol 需要时间）。但观测噪声，at 可能误判。这可能影响抓取稳定性。然而归因提示“抓起来又掉了”而不是“抓不到”。
+
+另一个重要线索：失败 slip 中前20步推移 1.6cm，说明抓取过程中物体被推移了一些。这表明末端可能碰到物体但未稳定抓取，物体滑开。也许需要在 descend 阶段更慢，让末端准确对准物体，避免推移。当前 descend 使用正常速度，可能太快。可以降低 descend 的 slow 参数。例如 `return self.move_to(p, self.target, slow=0.4)`。这可以减小末端移动速度，减少碰到物体时的推移。这是一个合理的针对 slip 的改动：抓取前接近速度过快导致物体被推挤。当前 descend 速度是默认 1.0，可能过快。如果我们让接近物体更慢，可以提高抓取成功率。这会增加 descend 耗时，但 descend 最多 5 步，可能不够；当前 if t>=5 强制进入 close，如果 move_to 未到达目标，因为速度慢，5步后可能离目标还远。需要同时增加 descend 时间上限？但改动不能太大。或者只将 descend 的目标设得更浅，如 +0.03？但物体位置噪声 0.01，末端距离物体太近可能碰撞。目前 +0.02 可能已经太近，如果速度为 1.0 过冲可能撞飞物体。降低速度可能有效。
+
+考虑 move_to 的 slow 参数：正常 1.0 = 5cm。如果设置 slow=0.5，则每步约 2.5cm。从 hover +0.10 到 +0.02，8cm，需要约3-4步，5步足够。所以降低速度不会导致时间不够。这是一个简单改动：在 descend 阶段的 `return self.move_to(p, self.target)` 改为 `return self.move_to(p, self.target, slow=0.5)`。这可能会改善 slip 并减少物体推移。但失败归因提到运输速度过快，而不是接近速度。但前20步推移 1.6cm 可能发生在接近和抓取阶段。所以这可能是有效的最小改动。
+
+然而被拒改动中可能有类似增加接近时间？不确定。
+
+另一个想法：在 close 阶段，当 held(p) 为假时，可以稍微向下压以增加抓取，但动作前三维为0，没有。如果下降阶段速度过快导致物体被推，降低速度是关键。
+
+我认为一个合理的最小改动是降低 descend 阶段速度，并在 close 条件中要求 held_cnt >= 8（或更长）以加强抓取。但这样超过一个改动？可以同时改两处，但要求只做一处。需选一个。
+
+我们回到“当前实现”的注释：“针对 slip：延长 close 阶段强制抬升等待，避免未抓稳时过早提升。” 这表明它已经延长了 close，但 slip 仍高。所以问题可能不是 close 阶段的等待时长，而是提升速度。因此下一步应该改提升速度或保持力。
+
+当前 lift slow=0.2，over_goal slow=0.5。可能 over_goal 速度 0.5 仍然太快，运输过程中物体掉落。但 slip 的最高持物 2.8cm，这表明物体在抬升早期就掉了，over_goal 还没到。所以更可能是 lift 阶段的提升太快。lift slow=0.2 约 1cm/步，如果末端从 +0.02 到 +0.10，距离 8cm，需要约 8 步，当前最多 10 步，合理。如果物体本身不牢，即使 0.2 也可能掉。但无法更慢？可以改成 slow=0.1，距离 8cm 需要 16 步，超过10步，会超时，可能失败。所以不能太慢。
+
+也许问题在 lift 阶段使用 `obj0` 作为目标，但如果物体在抓取过程中被推移，lift_target 可能偏离当前物体位置，导致在提升时末端水平移动，导致物体滑落。例如物体初始在 x=0，末端降至 x=0，但 close 时末端可能稍偏，物体被推到 x=1cm。lift_target 仍是 x=0，提升时末端会回到 x=0，带着物体横向移动，可能滑落。这可能是 slip 的主要原因！最高持物 2.8cm 可能表明刚开始提升时，末端水平调整导致物体脱落。因此，一个有效改动是：在 lift 阶段，目标应基于当前物体位置（提升时的实际位置）而不是初始 obj0。也就是说，设置 lift_target 为当前物体位置上方，而不是初始 obj0 上方。这可以避免横向移动。当前代码在 close 结束进入 lift 时，`lift_target = self.stash.setdefault("lift_target", obj0 + [0, 0, 0.10])`，它是在第一次进入 lift 时设置，基于 obj0。如果在 close 阶段物体被推移，lift_target 会偏离。如果我们改为在 lift 阶段动态设置 lift_target 为当前 p["obj"].copy() + [0,0,0.10]（但需要过滤噪声），就可以避免横向力。这是一个针对 slip 的合理改动，且不属于“运输速度过快”但属于“抓取后横移导致滑落”。
+
+具体来说，在 lift 阶段，当前目标固定为初始 obj0 上方，可能不准确。改为在进入 lift 时，使用当前物体位置（在 close 结束时的物体位置）来设定提升目标。但当前物体位置有噪声，但如果只使用一次可能不可靠。可以平均几次？但代码改动可能多。一个简单的办法：在 close 阶段结束时，利用最近几次 p["obj"] 的平均值？但增加代码。
+
+或者可以直接在 lift 阶段每次根据当前 p["obj"] 重新计算 lift_target（加上高度），但这样会导致目标移动不稳定。可以使用 stash 在 close 阶段记录一个过滤后的物体位置。当前 stash 中有 obj0。我们可以在 close 阶段不断更新一个 `obj_est`，例如指数移动平均：`self.stash["obj_est"] = 0.5*self.stash.get("obj_est", obj0) + 0.5*p["obj"]`，然后在 lift 阶段使用这个估计。但这增加较多。
+
+最小改动：在进入 lift 之前，用当前物体位置替代 obj0 来设置 lift_target。可以在 close 阶段满足条件时，将 `obj0` 更新为当前物体位置（或最近几帧平均）。比如：
+
+```
+if (self.t >= 8 and held_cnt >= 6) or self.t >= 14:
+    self.stash["obj0"] = p["obj"].copy()  # 更新为当前实际物体位置
+    self.phase, self.t = "lift", 0
+```
+
+这样 lift_target 就基于抓取后的物体位置。但单次 obj 有噪声，不过 lift 目标高度 0.10，物体位置误差 0.01 影响不大。但这可能导致 lift_target 出现水平偏移，但那是真实偏移，避免了横向拉扯。这似乎是合理的。
+
+另一个更简单：在 lift 阶段，`lift_target = self.stash.setdefault("lift_target", p["obj"] + [0,0,0.10])`，即用当前 p["obj"] 而不是 obj0。这只需改一行，且更符合“物体在哪就抬到哪”。由于噪声 0.01，可能造成目标点抖动，但 setdefault 只设置一次，之后不变。如果进入 lift 时使用 p["obj"]（当前物体位置），比使用初始 obj0 更接近实际。这可能是针对 slip 的有效改动：避免提升到初始物体位置上方造成横向拖拽。当前实现：lift_target = self.stash.setdefault("lift_target", obj0 + [0, 0, 0.10])，下一行使用。将其改为 `p["obj"] + [0,0,0.10]`。但 p["obj"] 是当前观测，有噪声。如果恰好噪声大，可能目标偏离 1cm；但比初始平均位置偏离真实物体可能小，因为物体被推移的位移可能大于噪声。但为了更稳，可以使用 stash 在 close 阶段维护近期的平均物体位置。
+
+需要不超过20行。我们可以增加一个在 close 阶段更新 `obj0` 的逻辑，比如：
+
+```
+if self.phase == "close":
+    ...
+    if held(p):
+        # 当持有时，更新物体位置估计
+        est = self.stash.setdefault("obj_est", p["obj"].copy())
+        self.stash["obj_est"] = 0.8 * est + 0.2 * p["obj"]  # 或者直接使用当前？
+    ...
+```
+
+然后在 lift 中使用 `obj_est`。但这改动较多。
+
+或许只需将 `lift_target` 改为使用 `p["obj"]` 即可，因为 obj0 是初始位置，可能距离较远。但任务要求“最小改动”，这行改动很符合。
+
+考虑当前失败 slip 中，物体被推移 1.6cm（前20步），这可能导致提升目标偏离。因此修正是让提升目标追踪当前物体位置，而不是初始位置。这个改动可能有效。
+
+但是，需要确保 lift_target 高度取 `p["obj"] + [0,0,0.10]`，如果 p["obj"] 的 z 坐标可能与初始不同？物体通常在同一桌面，z 差不大于噪声，所以高度没问题。
+
+还需要考虑 place 阶段：当前 place_t 设置为 goal + [0,0,0.02]，与物体位置无关。那边还可能出现 place_offset 问题，但这轮不动。
+
+因此，我倾向于在 lift 阶段将 lift_target 基于当前物体位置，而不是初始 obj0。具体改动：
+
+原：
+```
+lift_target = self.stash.setdefault("lift_target", obj0 + [0, 0, 0.10])
+```
+改为：
+```
+lift_target = self.stash.setdefault("lift_target", p["obj"] + [0, 0, 0.10])
+```
+
+但注意 `p["obj"]` 在 lift 阶段第一次进入时读的是当前观测，若此时噪声大，可能目标偏差。可以结合 obj0 和 p["obj"] 取平均：`(obj0 + p["obj"]) / 2 + [0,0,0.10]`，降低噪声。这仍然是一行改动。但目标位置变化可能仍有横向拉扯？平均可能更稳。
+
+但也许更关键的是，如果物体在 close 阶段被推移，物体位置可能变化；使用平均可以接近实际。但物体推移 1.6cm，初始 obj0 偏离 1.6cm，而当前 p["obj"] 可能恰好是真实位置。平均偏离 0.8cm，仍有半个多厘米的横向拖动，可能还会滑落。所以应该完全使用当前 p["obj"]，尽管有噪声，但噪声 0.01cm 相对 1.6cm 小得多。所以直接用当前物体位置更好。
+
+但 p["obj"] 是观测值，有高斯噪声 σ=0.01，实际值可能偏离 0.01。这会导致目标有 1cm 噪声导致横向移动？实际上 0.01 的量级是米？σ=0.01 是 10mm，即 1cm。所以物体位置误差 1cm，初始平均 3 次可降至约 0.6cm。而物体推移 1.6cm，误差 1cm 可能覆盖。但抓取后物体位置可能已经稳定，单次观测误差 1cm 会导致 lift_target 有 1cm 的随机偏差，但末端移动到该目标时会横向走 1cm，这可能导致滑落。这是不利的。
+
+可能需要更好的过滤：在 close 阶段维护一个物体位置估计。我们可以利用 stash 中的 `obj_obs` 或新增列表，持续平均。但 close 阶段最多 14 步，可以累积一些观测。但改动可能较大。
+
+另一个想法：维持 lift_target 为初始 obj0 上方，但限制提升时的水平速度。move_to 可能会同时移动 xyz，导致水平移动快。我们可以在 lift 阶段只先垂直提升到目标高度，再水平移动？但当前直接 move_to 到三维目标。如果 lift_target 水平偏离，会同时水平移动。也许问题在于提升时水平速度过快。我们可以将提升分解为先垂直后水平，确保物体稳定上升。但实现复杂。
+
+鉴于约束，最简单且可能有效的改动是降低 lift 阶段的速度并确保目标更接近实际。但我们需要选一个。
+
+再看失败归因提示：“抓起来又掉了：运输速度过快 / 松爪时机过早 / 夹持力不足”。其中“运输速度过快”指向 lift 或 over_goal 阶段的速度。当前 lift slow=0.2，over_goal slow=0.5。如果 slip 发生在 lift 早期，可能是 lift 速度 0.2 仍过快。但速度降太低会导致超时。
+
+也许更有效的是在 lift 阶段采用更小的 slow，比如 0.1，但增加 lift 最大步数从 10 到 15 或更多。当前 lift 10 步，如果 slow=0.1，至少需要 16 步，会超时。但可以增加步数，但会增加时间，可能影响整体成功率。被拒改动可能包含这样，导致跌幅大。
+
+所以不宜大幅降速。
+
+另一个微调：在 close 阶段，进入 lift 前检查 held_cnt 且还要求 `p["grip"]` 与物体位置距离 small？但这可能已隐含于 held。
+
+让我们深入理解 held(p) 的定义。模块级函数 held(p) 可能是：
+```
+def held(p):
+    return np.sum(p["gstate"]) < 0.075 and np.linalg.norm(p["grip"] - p["obj"]) < 0.03
+```
+类似。如果物体在指间但末端与物体中心有一定偏移，可能仍为 true。夹持力不足可能是因为夹爪并未完全闭合，gstate 和 >0.075 但接近阈值。当前 close 阶段给 -1 闭合，但除非夹爪已经闭合，gstate 降低到阈值以下。也许在 close 阶段应该更早闭合？当前从 descend 进入 close 时 t=0 开始闭合，给 -1。够了。
+
+我觉得一个安全的改动是：在 close 阶段，将 `held_cnt >= 6` 改为 `held_cnt >= 8`，同时将强制提升时间从 14 改为 16 或 18。这样增加抓取稳定性，且时间增加不多。但可能被拒的改动之一就是增加 close 时间导致跌幅大？有可能。
+
+但我们不知道被拒具体改动，或许那些改动导致跌幅大是因为太激进，例如将 close 强制时间改到 30。适度增加可能有效。
+
+任务要求：“优先修「slip」, 它占失败的71%。其余簇先不动, 避免一次改太多。” 我们可以提出一个看似合理的改动，比如将 lift 阶段的 slow 从 0.2 降到 0.1，同时将 lift 的最大步数从 10 调整到 12？但这样的改变可能被拒过？被拒的跌幅列表都是 +15% 以上，说明他们尝试的大幅修改导致成功率大幅下降。可能是由于时间步不够导致整体下降。我们需要谨慎。
+
+也许成功的关键是：不要增加总步数，而是在现有步数内重新分配。例如降低 descend 速度同时减少 hover 时间。当前 hover 最多 12 步，可能可以缩短，将节省的时间用于 descend 或 lift。这样总时间不变，但抓取更稳。但改动多了。
+
+我可以尝试一个非常小的改动：在 `move_to` 调用中，`slow` 参数用于速度，但不是所有 move_to 开销。如果我们将 descend 的 `return self.move_to(p, self.target)` 改为 `return self.move_to(p, self.target, slow=0.4)`，并将 descend 的条件 `if self.t >= 5:` 改为 `if self.t >= 7:`，总时间增加 2 步，这或许可接受。但可能影响整体成功率。不过归因是 slip，接近阶段更稳可能有效。
+
+可是“被拒改动”中包括多个跌幅，可能是类似增加接近时间，导致在50步内未能完成。所以避免增加总时间太多。
+
+另一个思路：当前在 close 阶段，如果 held 信号变得为假，说明物体可能滑落。可以在 held 为假时，立即停止运动并继续保持闭合，而不是继续计数或最后强制提升。但阶段已经是 close 且动作是零，所以我们已经在原地闭合。但问题是物体可能被推移，末端未对准。如果可以重新调整末端位置到物体上方，但太复杂。
+
+或许我们可以在 close 阶段，当 held(p) 为假且 t 较小时，轻微向下移动以增加抓取：动作前三维为 [0,0,-0.01] 之类。但动作增量约 1.0=5cm，0.01 太小。而且可能引起下压碰撞。不推荐。
+
+让我们从另一个视角：为什么被拒尝试会失败？可能他们试图修 slip 但用力过猛导致整个控制器崩坏。有效的改动应该尽量保守。
+
+我决定选择一个改动：在 lift 阶段，将提升目标从初始 obj0 上方改为当前物体位置上方（使用进入 lift 时的 p["obj"]），以避免物体被水平拖拽导致的滑落。这是单点改动，直接针对“物体被推移后提升目标偏离”的潜在原因。同时不影响时间步数。这个改动似乎合理且温和。
+
+代码中当前在 lift 阶段：
+```
+lift_target = self.stash.setdefault("lift_target", obj0 + [0, 0, 0.10])
+```
+改为：
+```
+lift_target = self.stash.setdefault("lift_target", p["obj"] + [0, 0, 0.10])
+```
+这样提升目标基于当前物体观测位置，减少横向偏移。但需要注意 `p["obj"]` 可能包含噪声，可能引入 1cm 误差。为了减少噪声，可以使用在 close 阶段维护的一个过滤后的物体位置。我们可以利用已有的 `obj0` 和当前 `p["obj"]` 进行加权平均，例如：
+```
+lift_target = self.stash.setdefault("lift_target", 0.5 * (obj0 + p["obj"]) + [0, 0, 0.10])
+```
+这会折中，降低噪声和偏移。但这只改了 lift 目标，可能仍不完美。
+
+但任务要求“针对给定的失败归因”，我们需要明确针对性。我认为这个改动力度较小，且能解释为：在物体被抓取后，提升目标跟随实际物体位置，避免因初始位置偏移导致横向拖拽使物体滑落。符合 slip 簇。
+
+不过，如果实测中物体在 close 阶段并未显著推移（前20步推移 1.6cm，可能主要是 descend 阶段推移），那么该改动效果可能有限。但风险低。
+
+也许更直接的 slip 修正是：在 close 阶段，当 held_cnt 达到阈值且 t>=8 时，不要立即提升，而是先确认抓稳：继续闭合并静止 2 步。这可以在 close 条件满足后增加一个小延迟，比如：
+```
+if (self.t >= 8 and held_cnt >= 6):
+    self.phase, self.t = "lift", 0
+```
+改为：
+```
+if (self.t >= 8 and held_cnt >= 6):
+    if self.stash.get("close_delay", 0) < 2:
+        self.stash["close_delay"] = self.stash.get("close_delay", 0) + 1
+        return np.array([0, 0, 0, CLOSE])
+    self.phase, self.t = "lift", 0
+```
+但这增加代码较多，且不一定有效。
+
+另一个最小改动：在 lift 阶段，动作前三维为 move_to 输出，但我们可以限制 z 方向速度：将 slow 从 0.2 降到 0.15？但可能不够。
+
+鉴于必须输出一个代码，我们必须选择。我会选择将 `lift_target` 改为使用当前物体位置（或近期平均）。为了更稳健，可以在 close 阶段维护一个物体位置指数移动平均，然后在 lift 使用。但是改动行数可能 5 行左右。可以接受。
+
+让我设计一个改动：在 close 阶段，每次读取 p["obj"] 并更新 stash 中的 `obj_est`，采用简单加权平均。然后 lift 使用 `obj_est` 代替 `obj0`。这样比单次 p["obj"] 更抗噪，同时反映抓取后的物体位置。
+
+代码修改点：
+
+```
+if self.phase == "close":
+    self.t += 1
+    self.gripper_cmd = CLOSE
+    held_cnt = self.stash.get("held_cnt", 0)
+    held_cnt = held_cnt + 1 if held(p) else max(0, held_cnt - 1)
+    self.stash["held_cnt"] = held_cnt
+    # 新增：更新物体位置估计
+    obj_est = self.stash.get("obj_est", obj0)
+    self.stash["obj_est"] = 0.8 * obj_est + 0.2 * p["obj"]
+    if (self.t >= 8 and held_cnt >= 6) or self.t >= 14:
+        self.phase, self.t = "lift", 0
+    return np.array([0, 0, 0, CLOSE])
+```
+
+然后在 lift：
+```
+lift_target = self.stash.setdefault("lift_target", self.stash.get("obj_est", obj0) + [0, 0, 0.10])
+```
+
+这样使用了过滤的物体位置，且目标更接近实际。但需要确保 `obj_est` 在 close 阶段才更新，如果一开始 stash 没有，默认为 obj0。这在 close 阶段第一次进入时，`obj_est` 初始化为 obj0，然后每步加权平均，逐渐向实际物体位置靠拢。这在一定程度上可以抵消初始 obj0 偏移和噪声。这是一个不错的改进，改动行约 4-5 行，不超过20行。
+
+但这是否算“一处”改动？实际是增加位置滤波+使用它，但目的是避免滑落，属于一个逻辑改动。
+
+可能更简单：在 close 阶段，如果 held(p) 为真，更新 `obj0` 为当前 `p["obj"]`，这样后续 lift 使用最后的 held 时刻的位置。这也可以，而且只改一行？比如：
+
+```
+if held(p):
+    obj0 = p["obj"].copy()
+    self.stash["obj0"] = obj0
+```
+
+然后 lift 仍然使用 obj0。这样当 held 为真时 obj0 更新，反映了物体被抓取后的位置。如果物体在 close 阶段被推移但最终被抓住，obj0 会更新为当前实际位置。这改动很小，且不影响时间。但 obj0 是局部变量，在函数中更新后，后续 lift 使用局部 obj0。这个方法更简单。
+
+代码：
+```
+if self.phase == "close":
+    self.t += 1
+    self.gripper_cmd = CLOSE
+    held_cnt = self.stash.get("held_cnt", 0)
+    if held(p):
+        held_cnt = held_cnt + 1
+        self.stash["obj0"] = p["obj"].copy()
+    else:
+        held_cnt = max(0, held_cnt - 1)
+    self.stash["held_cnt"] = held_cnt
+    ...
+```
+但是要更新局部 `obj0`，需要 `obj0 = p["obj"].copy()` 在 if 内也会更新局部变量吗？在 Python 中，在 if 块内对局部变量赋值会更新局部变量。但修改时要注意 `obj0` 在函数开头定义，在 close 阶段修改后，后续 lift 使用更新后的 `obj0`。但 `self.stash["obj0"]` 也更新，但 lift 的 lift_target 使用 `obj0`（局部变量）还是 `self.stash.setdefault("lift_target", obj0 + ...)` 时使用局部变量。这样有效。
+
+这个改动非常小，只有几行。但可能的问题是：如果在 close 阶段物体被推移但 held 为真时，更新 obj0 为当前观测，可能引入噪声。但噪声 0.01，问题不大。而且只在 held 为真时更新，说明物体在夹爪中，此时物体位置应该稳定，噪声可能平均效果一般。不过比初始位置好。
+
+我倾向于这个改动：在 held(p) 为真时更新 obj0。这样可以确保 lift_target 跟随实际物体位置，避免横向拖拽。同时无需增加时间。
+
+但需要小心：在 close 阶段，前几步可能 held(p) 为假，obj0 保持初始均值。后来 held 为真，obj0 更新为当前物体位置。如果物体被推移了 1.6cm，更新后 obj0 会跳到当前实际位置。lift_target 变为当前物体上方，避免了从初始位置横向移动。这很合理。
+
+然而，这个改动可能不是“一处”而是修改 close 中 if 块。可以写为：
+```
+if held(p):
+    held_cnt = held_cnt + 1
+    obj0 = p["obj"].copy()   # 更新物体位置
+else:
+    held_cnt = max(0, held_cnt - 1)
+```
+这样只需增删两行。
+
+但需要考虑：`obj0` 在函数开头已定义，更新局部 `obj0` 后，后面的 lift 使用局部 `obj0`。然而在 close 阶段，`self.stash["obj0"]` 未更新，但 lift 使用局部变量，所以没问题。但若需要跨阶段，最好也更新 stash。不过 lift 只在当前 step 内访问 obj0，后续 step 重新进入函数时 `obj0 = self.stash.setdefault("obj0", ...)` 会读取 stash 的值，若未更新 stash，则下次 step 开头 obj0 仍是旧的。但 lift 的 lift_target 是通过 `self.stash.setdefault("lift_target", obj0 + ...)` 在第一次进入 lift 时设置，如果那时局部 obj0 是更新后的？但进入 lift 后，函数开头 `obj0 = self.stash.setdefault("obj0", p["obj"].copy())`，而 stash 中的 obj0 仍是旧的初始均值，因为 close 阶段没有更新 stash。这会导致在进入 lift 的第一步，函数开头的 obj0 恢复为旧值，然后 lift 使用旧 obj0 设置 lift_target。除非我们在 close 阶段也更新 `self.stash["obj0"]`。所以需要同时更新 stash。
+
+所以改动应该是：
+```
+if held(p):
+    held_cnt = held_cnt + 1
+    self.stash["obj0"] = p["obj"].copy()
+else:
+    held_cnt = max(0, held_cnt - 1)
+```
+并且可能还需要更新局部变量 `obj0`？在 close 阶段，局部 `obj0` 在函数开头已绑定，但更新 stash 后，局部 `obj0` 不会自动更新。不过后续 lift 阶段在同一个 step 内吗？不，phase 状态转换发生在 close 分支内，然后那个 step 立即返回 close 动作。下一个 step 进入时，函数开头重新从 stash 读取 `obj0`，所以如果 stash 更新了，下一个 step 的局部 obj0 就是新的。这样 lift 阶段使用更新后的 obj0 设定 lift_target。这是可行的，因为 phase 改变后，下一步函数开头读取 stash 得到最新 obj0。不需要在 close 阶段更新局部 `obj0`（后续不会再用，因为 close 分支返回后本次 step 结束）。所以只需更新 stash 即可。
+
+所以在 close 分支中：
+```
+if held(p):
+    held_cnt = held_cnt + 1
+    self.stash["obj0"] = p["obj"].copy()
+else:
+    held_cnt = max(0, held_cnt - 1)
+```
+这提供了持续的物体位置更新（只要 held 为真），使 obj0 反映抓取后的位置。
+
+这似乎是很好的最小改动，针对 slip 的“物体被推移导致提升目标偏离”问题。
+
+但是否能解决夹持力不足？不能。但可能 slip 的主要原因就是这个。值得尝试。
+
+另外，其他阶段如 hover、descend 使用 obj0 时，在进入 close 前，obj0 保持不变，那里希望使用初始位置。没问题，因为 hover/descend 在 close 之前，stash 中的 obj0 仍是初始均值。当 held 为真并更新 stash 后，后续 lift 使用新位置。很好。
+
+注意：如果 held(p) 在 close 阶段为真，但物体可能位置噪声导致 obj0 更新为噪声值；但 held 为真时物体在指间，位置较稳定，噪声可能被后续 held 真时不断更新平均掉？实际上每次 held 真都用单次 p["obj"] 覆盖 stash["obj0"]，没有平均，可能引入噪声。为了平滑，可以改为指数移动平均，但那是更大改动。简单覆盖可能引入 1cm 噪声，但比 1.6cm 偏移小？不一定。可以不用覆盖，而是如果在 close 阶段 held 为真，执行类似 `self.stash["obj0"] = 0.7 * self.stash["obj0"] + 0.3 * p["obj"]`，这样平滑。但需要新增变量？ stash["obj0"] 已经存在，可以更新。在 close 阶段每步 held 真时，更新为加权平均，这样既能跟踪实际位置，又能降低噪声。
+
+代码改动：
+```
+if held(p):
+    held_cnt = held_cnt + 1
+    # 用观测更新物体位置（滤噪）
+    self.stash["obj0"] = 0.7 * self.stash["obj0"] + 0.3 * p["obj"]
+else:
+    held_cnt = max(0, held_cnt - 1)
+```
+这需要在 close 阶段使用 stash 中的 obj0，可能前面已经定义。这样每次 held 真时平滑移动。如果物体在夹爪中稳定，这个估计会逐渐收敛到真实位置。初始 obj0 是均值，偏移 1.6cm，经过多次更新（如果 held 真持续）大约 3 次权重 0.3 可移动 0.3*1.6=0.48，5 次约 0.8，可能还是不够。可以用更大权重如 0.5，但噪声也大。为了快速跟踪，可以完全用当前 p["obj"]，但噪声影响。或者使用最近 held 真时的平均值？复杂。
+
+也许可以直接用 `self.stash["obj0"] = p["obj"].copy()`，接受噪声，因为 1cm 噪声相比 1.6cm 偏移可能小。而且 lift 目标高度 10cm，水平 1cm 偏差可能不会导致滑落？有可能。所以权宜之计是直接覆盖。
+
+但要注意，p["obj"] 观测有噪声 0.01，即 1cm。如果因为噪声，目标水平偏离 1cm，末端提升时会横向移动 1cm，这可能足以使物体滑落？不确定。但初始平均三帧噪声降低到 ~0.6cm。当前已有的 obj0 是初始平均，噪声较小。如果直接用单次 p["obj"]，噪声较大。所以更好的做法是：不要用单次，而在 close 阶段收集几次 held 真时的物体位置，然后取平均。
+
+不过我们可以在 close 阶段维护一个列表，只存储 held 为真时的 p["obj"]，最终取均值。这增加了代码。但可能不超过20行。例如：
+
+在 close 阶段内：
+```
+if held(p):
+    held_cnt += 1
+    obs = self.stash.setdefault("held_obs", [])
+    obs.append(p["obj"].copy())
+    if len(obs) > 5:
+        obs.pop(0)
+else:
+    held_cnt = max(0, held_cnt - 1)
+```
+在进入 lift 前更新 obj0 为均值：
+```
+if (self.t >= 8 and held_cnt >= 6) or self.t >= 14:
+    if self.stash.get("held_obs"):
+        self.stash["obj0"] = np.mean(self.stash["held_obs"], axis=0)
+    self.phase, self.t = "lift", 0
+```
+这样使用 held 真时的平均位置，既跟踪实际又抗噪。但改动多约 6-8 行。仍可接受。
+
+但这属于多步骤改动，可能被认为“一处”吗？它围绕一个目的：提升目标基于抓取后的物体位置。
+
+考虑到输出限制要求“只能有一处最小改动”，实施这个可能被认为是多行但逻辑单一。但需避免超 20 行。
+
+我们可以选择最简单的：在 close 阶段 held 为真时更新 stash["obj0"] 为当前观测。但要注意 lift_target 使用 `obj0` 时，如果 `obj0` 在 close 阶段被更新，可能会影响后续 over_goal 阶段？over_goal 使用 goal，与 obj0 无关。place 也无关。所以安全。
+
+我现在决定输出这个改动：在 close 阶段，如果 held(p) 为真，则更新 `self.stash["obj0"]` 为当前物体位置（或指数平滑）。为了简洁，直接复制。
+
+但还需要确保代码完整。我会基于当前实现，仅修改 close 分支的 held 更新，增加一行 `self.stash["obj0"] = p["obj"].copy()`。
+
+具体：
+```
+ift held(p):
+    held_cnt = held_cnt + 1
+    self.stash["obj0"] = p["obj"].copy()
+else:
+    held_cnt = max(0, held_cnt - 1)
+```
+原代码是：
+```
+held_cnt = held_cnt + 1 if held(p) else max(0, held_cnt - 1)
+```
+为了增加更新，需要改为 if-else 块，这增删行数约 4 行。符合限制。
+
+这样在 close 阶段，只要 held 为真，obj0 就更新为当前物体位置，确保后续 lift 目标基于实际抓取位置。这直接针对 slip 的“抓起来又掉”可能由横向拖拽引起的问题。
+
+但我们需要在注释中说明本次改了什么，针对 slip 簇。类 docstring 可以写：“close 阶段在 held 时更新物体参考位置，提升目标跟随实际抓取点，避免横向拖拽导致滑落。”
+
+好，现在输出完整代码块。需要包含 import 和类。确保没有语法错误。
+
+注意当前实现中 init 阶段的 obj0 在局部更新后，后续 hover 使用的局部 obj0 是均值。在 close 阶段我们更新 stash["obj0"]，但当下次 step 进入函数时，开头 `obj0 = self.stash.setdefault("obj0", p["obj"].copy())` 会读取更新后的值，然后赋给局部变量。然而 `setdefault` 只有在键不存在时才设置，如果键存在则返回现有值，所以没问题。但如果 `self.stash["obj0"]` 被更新为 p["obj"]，那么后续局部 `obj0` 将是那个更新值，符合预期。
+
+但是注意，在 close 阶段，局部变量 `obj0` 在进入 close 分支之前，函数开头已经赋值为 `self.stash.setdefault("obj0", p["obj"].copy())`，此时 `self.stash["obj0"]` 还是旧均值。在 close 分支内更新 `self.stash["obj0"]` 后，局部 `obj0` 不会改变，但 close 分支之后没有使用 `obj0`，所以无关。下一个 step 重新进入函数时使用更新后的 stash，正确。
+
+还有一个细节：close 阶段我们有 `self.stash["held_cnt"] = held_cnt`，之后更新 stash["obj0"] 在 if 块内。注意在 Python 中，如果之前的 `held_cnt = held_cnt + 1 if held(p) else max(0, held_cnt - 1)` 改为 if-else，需要先计算 held 信号避免重复调用 held(p)。原代码每次调用一次 held(p)。改为 if-else 会调用两次？我们可以这样：
+```
+held_now = held(p)
+held_cnt = held_cnt + 1 if held_now else max(0, held_cnt - 1)
+if held_now:
+    self.stash["obj0"] = p["obj"].copy()
+```
+这保持了一次调用。增加一行 `held_now = held(p)`，并将原条件改为 `held_cnt = held_cnt + 1 if held_now else max(0, held_cnt - 1)`，再 if 更新。这样改动：增1行，改1行，再加一个 if 块 2 行。总增删约 3-4 行，符合。
+
+完整 close 分支：
+```
+        if self.phase == "close":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            held_cnt = self.stash.get("held_cnt", 0)
+            held_now = held(p)
+            held_cnt = held_cnt + 1 if held_now else max(0, held_cnt - 1)
+            self.stash["held_cnt"] = held_cnt
+            if held_now:
+                self.stash["obj0"] = p["obj"].copy()
+            if (self.t >= 8 and held_cnt >= 6) or self.t >= 14:
+                self.phase, self.t = "lift", 0
+            return np.array([0, 0, 0, CLOSE])
+```
+
+这样既保持了原有逻辑，又更新了 obj0。
+
+此外，由于 obj0 在 close 阶段被更新，可能影响 hover/descend 之前？不会，因为 phase 已过。之后 lift 使用更新后的 stash["obj0"]。
+
+现在生成代码。
+
+最后，需要确保返回的代码块中不包含多余的解释。只输出 ```python 代码块。
+
+但还需注意：在 close 阶段更新 stash["obj0"] 后，如果在该 step 内部后续没有使用 obj0，但在同一个 step 的 close 分支中，是否有其他地方使用 obj0？没有。所以没问题。
+
+好，输出。
+## content (len=2906)
+```python
+import numpy as np
+from cap_policies import BaseCaP, held, OPEN, CLOSE
+
+class Gen(BaseCaP):
+    """针对 slip：close 阶段在 held 时更新物体参考位置，避免提升目标偏离实际抓取点。"""
+    def step(self, p, info, step):
+        obj0 = self.stash.setdefault("obj0", p["obj"].copy())
+        goal = p["goal"]
+        if self.phase == "init":
+            obs = self.stash.setdefault("obj_obs", [])
+            obs.append(p["obj"].copy())
+            self.gripper_cmd = OPEN
+            if len(obs) < 3:
+                return np.array([0, 0, 0, OPEN])
+            obj0 = np.mean(obs, axis=0)
+            self.stash["obj0"] = obj0
+            self.phase, self.t, self.hover = "hover", 0, obj0 + [0, 0, 0.10]
+        if self.phase == "hover":
+            self.t += 1
+            self.gripper_cmd = OPEN
+            if self.at(p, self.hover) or self.t >= 12:
+                self.phase, self.t, self.target = "descend", 0, obj0 + [0, 0, 0.02]
+            return self.move_to(p, self.hover)
+        if self.phase == "descend":
+            self.t += 1
+            self.gripper_cmd = OPEN
+            if self.t >= 5:
+                self.phase, self.t = "close", 0
+            return self.move_to(p, self.target)
+        if self.phase == "close":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            held_cnt = self.stash.get("held_cnt", 0)
+            held_now = held(p)
+            held_cnt = held_cnt + 1 if held_now else max(0, held_cnt - 1)
+            self.stash["held_cnt"] = held_cnt
+            if held_now:
+                self.stash["obj0"] = p["obj"].copy()
+            if (self.t >= 8 and held_cnt >= 6) or self.t >= 14:
+                self.phase, self.t = "lift", 0
+            return np.array([0, 0, 0, CLOSE])
+        if self.phase == "lift":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            lift_target = self.stash.setdefault("lift_target", obj0 + [0, 0, 0.10])
+            if self.at(p, lift_target) or self.t >= 10:
+                self.phase, self.t, self.over = "over_goal", 0, goal + [0, 0, 0.08]
+            return self.move_to(p, lift_target, slow=0.2)
+        if self.phase == "over_goal":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if self.at(p, self.over) or self.t >= 12:
+                self.phase, self.t, self.place_t = "place", 0, goal + [0, 0, 0.02]
+            return self.move_to(p, self.over, slow=0.5)
+        if self.phase == "place":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if self.at(p, self.place_t) or self.t >= 9:
+                self.phase, self.t = "open", 0
+            return self.move_to(p, self.place_t)
+        if self.phase == "open":
+            self.t += 1
+            self.gripper_cmd = OPEN
+            if self.t >= 3:
+                self.phase = "done"
+            return np.array([0, 0, 0, OPEN])
+        self.gripper_cmd = OPEN
+        return np.array([0, 0, 0, OPEN])
+```

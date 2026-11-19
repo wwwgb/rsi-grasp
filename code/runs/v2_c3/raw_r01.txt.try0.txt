@@ -1,0 +1,253 @@
+# model=deepseek-v4-pro max_tokens=32768
+## reasoning
+We need modify only one place minimal. Need output full class. Need understand task, failure slip. Current implementation:
+
+- obj0 only read once from stash. Since noise and object can move slightly? But failure "slip": target suspended 46/69; top 20 steps displacement 1.6cm; terminal distance 24.4cm; highest held 11.6cm. "grab up then dropped: transport speed too fast / release timing too early / grip insufficient". Need fix slip. Allowed changes <= 20 lines. Don't repeat random. Need one minimal change. Which phase likely causing slip? Transport: lift moves up with np.array([0,0,0.5,CLOSE]) for 4 steps = z increment ~? each action dz=0.5 -> 5cm? Actually 1 = 5cm, 0.5 = 2.5cm per step, 4 steps = 10cm. Could be fast vertical lift. over_goal move_to maybe fast default slow=1.0, from current to over_goal; could be fast horizontal causing slip. Place/open: release maybe before object at goal? They say "松爪时机过早" open after move to place_t fixed t>=4, no confirm at goal. But failure all slip, suspended goal. For suspended goal, maybe target is in air. Need carry to suspended goal and release precisely. If release too early or moving too fast. Current open: after place_t (goal + 0.02) for 4 steps, then open for 3 steps. But place_t is 2cm above goal in z? p["goal"] target position; place_t=goal+[0,0,0.02]. Object needs dropped at goal, maybe gripper at goal+2cm, then open: object may fall to goal if goal suspended? Actually target suspended? Means target position is in air? "目标悬空 46/69" from dev failure; reference suspended 0/46. Success criteria: object距目标 <5cm at end. If goal suspended in air, opening 2cm above goal may drop onto/into? But if target is a point in air no support? Wait in FetchPickAndPlace, target may be at some height (can be above table), object needs placed at goal location; if goal suspended, cannot rest; need hold at goal until end? Usually "goal" is location in air? If target suspended, object must be held at goal, not dropped. Current implementation opens gripper at place_t (goal+2cm) then does nothing. If goal is in air, after open, object falls -> terminal distance ~24cm. So fix: don't open if target suspended? Need know p["goal"] maybe z > table? But no table info. Could determine if goal z is significantly above some base? Hmm.
+
+Slip cluster includes both target suspended and table targets. Failures: 69 total, target suspended 46 and table 31? Wait success 31/100; fail 69. "目标悬空 46/69 | 前20步推移 1.6cm | 终距 24.4cm | 最高持物 11.6cm". Reference: suspended 0/46, table 31/54. So all suspended fail and 23 table fail? 46+? fail table maybe 23 (69-46). Since success 31 table. So slip on both. "抓起来又掉了: 运输速度过快 / 松爪时机过早 / 夹持力不足". Likely throughout.
+
+Need minimal change likely in lift speed / transport. "transport velocity too fast"; current lift uses z 0.5 for 4 steps = 2.5cm/step? Actually if 1=5cm, 0.5=2.5cm, maybe too fast. Slow it down: use smaller increment or move_to with slow parameter. But current lift does fixed np.array z 0.5; move_to uses self.K with action. Could reduce to 0.25? Need maybe move_to slow? But action length 4; maybe set dz smaller. For over_goal, move_to with slow=1.0, maybe high. Can set slow=0.5? However move_to likely computes action = K*(target - position)*slow? Need know from cap_policies? Could use slow parameter. Changing over_goal return self.move_to(p, self.over, slow=0.4) maybe. Or reduce.
+
+The "已经试过无效或有害" none. We need one minimal change. Which one is best? We can make one change to transport: lift slow. But failure also "release timing early". However instruction: "唯一任务是针对给定的失败归因，做一处最小改动". The failure cluster slip, root cause says "运输速度过快 / 松爪时机过早 / 夹持力不足". Need choose one minimal. "优先修 slip" but all fail. Could alter lift and over_goal speeds? But "一处" minimal maybe add slow to all move_to? But in current implementation numerous phases. "不要同时修多个问题". One issue maybe "transport speed too fast + release too early" are same slip cluster. But "一处" can be "reduce transport velocity and delay release"? That's two. Hmm.
+
+Need output class with <=20 lines changed. Could modify the `lift` phase and `over_goal` phase speeds (maybe one conceptual change: lower speed when carrying). But multiple lines.
+
+Maybe can add a `carrying` slow factor? Example in lift, reduce vertical step to 0.2 and increase steps from 4 to e.g. 8? Actually one place: in lift phase, instead of 4 fast z steps, move to a lower lift height slowly with move_to? That might be one place. But over_goal still fast. If object survives lift, horizontal likely also shake.
+
+Maybe best minimal fix: In `lift`, change vertical action from `[0,0,0.5,CLOSE]` to `[0,0,0.1,CLOSE]` and increase duration from 4 to maybe 18? But line count: can set self.t >= 20 and dz 0.1? That is 2 lines. But if too long, within 50. Current lift 4 steps. Need height maybe? They lift to then move to over_goal at goal+0.08. They don't set target for lift, just move up for 4 steps. If we slow dz and more steps, need maybe same height? With dz=0.1 and 18 steps = 1.8 units = 9cm. Fine. But that's many steps, total 18 instead of 4, still under 50? Current: hover up to12, descend 5, close5, lift4, over_goal up to12, place4, open3 = worst 45. If lift 18 then worst 59 > 50 bad. Could use <=8 steps. Need remain under. Maybe reduce dz to 0.25 and t>=8 -> 8 steps, total +4. Worst 49? Hover12+descend5+close5+lift8+over_goal12+place4+open3 =49. Okay (if hover maybe exactly 12). But if initial/phase overhead? step counts okay. But if `at` over_goal can take 12; worst 49. Good. Does dz=0.25 mean 1.25cm per step per dimension? 1.0=5cm, 0.25=1.25cm, 8 steps=10cm. Slower. This may reduce slip.
+
+But maybe the main issue is release timing; suspended goal fails all 46. Slow lift won't fix releasing in air. Need address suspended goal. The failure specifically "目标悬空 46/69" all suspended fail. If goal is in air, the object can't be placed by opening; need stay holding at target. Current open always. So to fix slip suspended, should not open for suspended target. But how to detect suspended? No table. Could infer from goal z: if goal z not near initial object z? But target could be on table at different z? In simulation, table height maybe object z at start. For non-suspended table targets, goal z likely same as object z? For suspended, goal z > table? Need maybe use object initial z? If goal[2] > p["obj"][2] + threshold? But obj0 is initial object position; if object starts on table. Suspended target likely goal z is above table, whereas table goal z same as initial object z. So condition: `if p["goal"][2] > self.stash["obj0"][2] + 0.03: hold at goal instead of open`. But need also not open after reaching. We could alter open phase: if goal is elevated, keep gripper closed and move to / stay at goal? Need maintain within 5cm. The goal maybe 3D point; if suspended, object should be held exactly at goal (or slightly below?).
+
+Currently place_t = goal+[0,0,0.02], place phase move to place_t and then open. If suspended, after move to place_t, instead of open, stay closed and maybe move_to goal? Since object held by gripper, object position may be below gripper? held(p) means object in fingers. The `move_to(p, target)` controls gripper position, not object exactly. The goal location maybe where object should be. Gripper holding object: object likely at gripper position offset? We need center object at goal, so target for gripper maybe goal adjusted? The current code over_goal -> goal+0.08, place_t -> goal+0.02, then open. For suspended, if stop at place_t and hold, object may be 2cm above goal; within 5cm success. So simply don't open: when place phase t>=4, set phase "hold" instead of open? But need still return actions with CLOSE. Could modify open phase to hold if target suspended. But must return finite.
+
+Maybe the minimum change: In `place` phase after t>=4, instead of always go to open, check if goal is suspended; if suspended, set phase to "hold"; else as before. Then add hold phase? That increases code. Or simpler in `open` phase: if goal is elevated, keep CLOSE and no movement until end. But need detect elevated. Change:
+```
+if self.phase == "open":
+    self.t += 1
+    if self.stash.get("suspended", False):
+        self.gripper_cmd = CLOSE
+        return np.array([0,0,0,CLOSE])
+    self.gripper_cmd = OPEN
+    ...
+```
+But need set stash "suspended". That's multiple changes. Could compute inline: `is_suspended = p["goal"][2] > self.stash["obj0"][2] + 0.05`. But need use self.stash obj0 already set. In `open`, if true: hold closed, no open. This would address 46 suspended. But what about table slip? 23 table also fail. Maybe due to too fast transport. If one minimal change "don't open for suspended" might raise success from 31 to maybe 31+46=77 (if all suspended succeed). But table slip remains. But instruction cluster slip; all examples. Could be acceptable? However "优先修 slip, 占100%" maybe one fix for suspended goal vs all slip. They mentioned "运输速度过快 / 松爪时机过早 / 夹持力不足" for slip cluster. The single best might be "don't release when goal is in air" because suspended 46/69 all fail. But table slip 23 still fail. Need produce Gen.
+
+Let's compute existing step budget if no open for suspended: worse hover at? If `hover` t>=12; then descend, close, lift, over_goal, place, open -> no open for suspended just hold. Still under.
+
+But if target suspended, after reaching place_t and holding closed, object might be within 5cm if gripper at goal+2cm. Good.
+
+But is goal z > obj0 z + threshold correct? Need consider object initial z maybe not exactly table height? With noise, obj0 z noisy maybe 0.41? goal table object maybe 0.42? Threshold 0.05 might false positive. Suspended maybe target z > obj0 z by 0.1? Need threshold robust. Could use relative to initial grip z? Better use `p["goal"][2] > self.stash["obj0"][2] + 0.08`? If table goal may be on same surface with object radius? object position z maybe center, target z maybe center. With noise stdev 0.01, threshold 0.05 enough. If object initial z is 0.42, table goal z maybe 0.42. If goal suspended maybe 0.62. So 0.05 works. But if object initial z noisy high, maybe false. Could measure `self.stash["obj0"][2]` before? Already p copy with noise. Could set threshold 0.04? Hmm.
+
+Need maybe use `p["goal"][2] - p["obj"][2] > 0.05` but p["obj"] moved? If object in gripper, its z may be high; not useful. Initial obj0. We'll use `obj0 = self.stash["obj0"]`.
+
+Potential issue with suspended goal: If goal is elevated, but current `over_goal` target = goal+[0,0,0.08]; gripper may move to high over goal. Fine. place_t goal+0.02. After t>=4 in place (4 steps move_to place_t maybe could be still far if from over_goal to place_t small). It opens after fixed 4 steps; maybe not at place_t if not arrived. For suspended, if we don't open, but we also need ensure that the controller keeps moving/holding at place_t. In current `place` phase returns `self.move_to(p, self.place_t)` for 4 steps. If after t>=4 we go to "open". For suspended, if open phase holds CLOSE with zero action, it no longer moves to place_t. If at the end of 4 steps it hasn't reached place_t, it will stop moving and be maybe not at goal, distance maybe >5cm. Current open phase also no movement, but for table, open then stop. For suspended, we need arrive at place_t before holding. The existing place phase uses fixed t>=4, not at. Change might need for suspended to continue moving until at place_t or until last steps. We could alter place phase for suspended: when t>=4 and `not self.at(p, self.place_t)`, continue moving to place_t, unless maybe close to limit? But at most 50. Could hold. But that's more lines.
+
+Let's inspect current place phase:
+```
+if self.phase == "place":
+    self.t += 1
+    self.gripper_cmd = CLOSE
+    if self.t >= 4:
+        self.phase, self.t = "open", 0
+    return self.move_to(p, self.place_t)
+```
+If we want suspended no open, maybe:
+```
+if self.phase == "place":
+    self.t += 1
+    self.gripper_cmd = CLOSE
+    if self.t >= 6:  # allow more time
+        if p["goal"][2] > self.stash["obj0"][2] + 0.05:
+            self.phase, self.t = "hold", 0
+        else:
+            self.phase, self.t = "open", 0
+    return self.move_to(p, self.place_t)
+```
+And add hold phase:
+```
+if self.phase == "hold":
+    self.gripper_cmd = CLOSE
+    return self.move_to(p, self.place_t)
+```
+This ensures hold at place_t for suspended. For table, changed only place t>=6? This adds 2 steps. Need line count.
+
+But the instructions say only one minimal change. Adding a hold phase for suspended is somewhat bigger but still under 20 lines. Need maybe no more than 20. We can do that.
+
+Alternatively, modify the `open` phase to if suspended, keep returning `self.move_to(p, self.place_t)` with CLOSE instead of zero and don't open. That could be:
+```
+if self.phase == "open":
+    self.t += 1
+    if p["goal"][2] > self.stash["obj0"][2] + 0.05:
+        self.gripper_cmd = CLOSE
+        return self.move_to(p, self.place_t)
+    self.gripper_cmd = OPEN
+    ...
+```
+But if in open phase, it will keep moving to place_t with closed gripper until phase set done? Need not set done for suspended. Could set phase = "done" after maybe? In current open after t>=3 sets done. For suspended, if we don't set done, it keeps returning move_to until end. That's okay, but `self.phase` remains "open", no t limit? We can set `if t>=5: phase done`? But no random. Could simply if suspended return move_to with CLOSE, no phase change. The step count can run until 50. That's acceptable. But at the open phase for suspended, if t increments forever but no done. At episode end max 50. Fine. We need preserve place_t variable stored in self.place_t. This is one logic change inside open phase: detect if suspended and return `self.move_to(p, self.place_t)` with CLOSE. Also not open. That change would be about 5 inserted lines. It also relies on place_t being set. In open phase currently:
+```
+if self.phase == "open":
+    self.t += 1
+    self.gripper_cmd = OPEN
+    if self.t >= 3:
+        self.phase = "done"
+    return np.array([0, 0, 0, OPEN])
+```
+Change to:
+```
+if self.phase == "open":
+    self.t += 1
+    if p["goal"][2] > self.stash["obj0"][2] + 0.05:
+        self.gripper_cmd = CLOSE
+        return self.move_to(p, self.place_t)
+    self.gripper_cmd = OPEN
+    if self.t >= 3:
+        self.phase = "done"
+    return np.array([0, 0, 0, OPEN])
+```
+This only affects open phase. But there's a subtle problem: current place phase after t>=4 sets open; if it hasn't reached place_t, open phase for suspended will continue moving. Good. For table targets, same.
+
+But wait if suspended target, after `open` phase never sets done; it'll keep trying to move to place_t indefinitely until end. That's okay. But will `self.move_to` produce finite actions? yes. Does it maintain CLOSE? We set gripper_cmd. But `move_to` returns action with `self.gripper_cmd` in 4th dimension? We need check BaseCaP via import maybe `move_to` uses `self.gripper_cmd`. Good.
+
+Could this single change cause success for suspended? For goal elevated, we hold object at place_t until end. But is object at goal+2cm? If gripper can reach and maintain, success. If object is in gripper held, object position may not equal gripper; but distance likely <5cm. Reference suspended 0/46 maybe opening broke. Good.
+
+But does current `place_t` set in `over_goal` transition: `goal + [0,0,0.02]`. So yes.
+
+Now what about "slip" table targets? Current failures include 23 table. Our change doesn't fix table slip. But maybe many table failures are due to opening too early? "松爪时机过早" maybe place 4 steps not enough. But if we increase place duration? Could also reduce transport. Need maybe table slip from fast transport. But the prompt asks "针对给定的失败归因" and "一处最小改动". Maybe they expect one of "减缓运输速度" or "延迟松爪". But we need choose. The high success could be achieved by fix suspended all 46. The cluster shows all suspended fail; reference suspended 0. So no success in that subset. The largest fix is don't release in air. That is likely minimal. But failure description "transport too fast / release too early / insufficient grip" suggests current opens at goal+2cm for all; for suspended it's fatal. So one change.
+
+However, the "已经试过、被判定为无效或有害的改动（不要重复）" none. If I output `Gen` with only open logic, will it satisfy "相对当前实现，允许的改动量不超过 20 行" yes. Need maybe include import and class, preserve original. Need name Gen. The code can be complete.
+
+Need provide full class. But careful: It says "唯一任务是针对给定的失败归因，做**一处**最小改动" and "输出完整的新类". No extra explanation? Output only code block. Fine.
+
+But let's think if there are any hazards:
+- The class inherits BaseCaP and imports `BaseCaP, held, OPEN, CLOSE`.
+- Must define `step` returning np.ndarray.
+- `self.stash.setdefault("obj0", p["obj"].copy())` at start. Need self.stash exists? BaseCaP likely creates. We can keep.
+- We need use `p["goal"][2] > self.stash["obj0"][2] + 0.05`. But if `p["goal"]` is a list maybe? In original p["goal"] used goal; probably numpy array. `goal = p["goal"]`; original uses goal + [0,0,0.08]. So array. `p["goal"][2]` okay.
+- But what if p["goal"] is not numpy? It's likely ndarray. good.
+- `self.stash["obj0"]` set to p["obj"].copy(), but obj0 variable local. We can access.
+- Using `held` not used; can ignore.
+
+Potential improvement: Use `self.stash["obj0"][2] + 0.05` maybe false positive for table if object initial z exactly equal but noise higher. threshold 0.05, noise 0.01. Good.
+
+Need maybe use `p["goal"][2] > p["obj"][2] + 0.03`? But in open phase object p["obj"] might already lower or at place; if table, p["obj"] is in gripper maybe z similar to goal+? Actually after moving to place_t, object held at gripper z maybe near goal+0.02. For table goal, goal z = table height; object z maybe table height+? If using object current z, goal z could be less than current object z, not helpful. So use initial obj0.
+
+Alternative: use `if p["goal"][2] > self.stash["obj0"][2] + 0.08:`. Which threshold? If simulated target positions: object perhaps table at z=0.42, suspended target maybe z=0.62. Threshold 0.05 safe. If object initial can be on table and table goal maybe same z 0.42. If object initial z maybe +0.04 due to object center? Hmm. The threshold between table and suspended likely large. We choose 0.05.
+
+Need maybe `self.stash["obj0"][2]` initial read noisy: if initial obj z reading is 0.43, table goal 0.42, diff -0.01. threshold fine. If suspended goal 0.52? diff .09 > .05. May be marginal. Could use 0.04 to catch. Noise 0.01, false safe. Use 0.04? If table target slightly above due to e.g. on a second platform not suspended? But "目标悬空" likely z significantly above. We can set 0.03? Maybe table goal could vary in z by small due to object size? The target location often on same plane; object and goal z same. Noise std 0.01, max error maybe 0.03 if single noisy? Could false positive at 0.03. Use 0.05.
+
+But the robot 7-DoF, p["obj"] maybe object position at start, could be floating? no.
+
+Let's think of actual benchmark FetchPickAndPlace: Goal may be "air goal" with z maybe same as initial object? Hmm. In many simulated fetch tasks, target could be on a tabletop, not suspended. But dev says target suspended 46. Maybe goal z > table. Could be generated as `goal = obj0 + [0,0,0.2]`? threshold 0.05 fine.
+
+But if the goal is suspended but still close to table (e.g., 5cm above), threshold 0.05 would misclassify as table if exactly 5cm. Yet success criterion <5cm at end. If target z is only 5cm above table, opening 2cm above it, object might still be within 5cm? Actually if target z = table+5cm, open gripper at target+2cm = table+7cm object falls? If open, object falls to table z maybe distance 5cm, possibly within 5cm if exactly. But the robot releases at target+2cm; if object no support, it starts at z=target+2cm? Wait gripper at goal+0.02, object center may be near gripper or below. If release, object falls under gravity to ground, terminal distance >5cm. So need hold if target not supported by table. How detect? If goal z > table by more than object radius? Use threshold maybe 0.02? But table target exactly same as object z, so difference ~0.0. Suspended maybe >0.05. Could use `> 0.025` to catch margin. Noise std 0.01; 0.025 could false if noise difference ~0.03. But okay? Need maybe set 0.03. Let's choose 0.03? Hmm.
+
+Maybe better detect suspension using `p["goal"][2] > p["obj"][2] + 0.02` at start? But p["obj"] could be noisy. We can average? Not allowed due to minimal. Could compare to `self.stash["obj0"][2] + 0.03`.
+
+Actually, if table goal and initial obj are both on table, z axes maybe same within 0.02. If target suspended, likely at least 0.1 above? In these tasks, table height 0.42; object z maybe 0.42; suspended target z maybe 0.52? Let's use 0.05.
+
+Now need decide if this change alone is enough. But maybe they expected fix "transport too fast". If I only fix suspended open, table slip remains. Could combine both in <=20 lines? "一处" minimal maybe one conceptual fix: "hold suspended goals instead of opening". That's one. I should not fix transport speed to avoid multiple issues. The prompt: "优先修「slip」, 它占失败的 100%。其余簇先不动" not "修全部 slip". It describes cluster; we can choose most impactful subset. But the failure cluster "slip" includes table too. But "目标悬空 46/69" indicates holding suspended fixes majority. Any modification to open for suspended is within slip cluster.
+
+Let's ensure `move_to` with CLOSE at open phase returns finite. `self.move_to(p, self.place_t)` uses `self.gripper_cmd` which we set CLOSE. It returns action maybe plus small movement. Fine.
+
+Need include import. Output full class.
+
+Let's count line changes from current:
+Replace in open phase:
+```
+if self.phase == "open":
+    self.t += 1
+    if p["goal"][2] > self.stash["obj0"][2] + 0.05:
+        self.gripper_cmd = CLOSE
+        return self.move_to(p, self.place_t)
+    self.gripper_cmd = OPEN
+    if self.t >= 3:
+        self.phase = "done"
+    return np.array([0, 0, 0, OPEN])
+```
+Added 4 lines. Deleted 0. Within 20.
+
+But there is a nuance: In original, for suspended, after `place` phase (t>=4) we transition to "open" and increment t. It returns move_to with CLOSE from open phase, not zero. Good.
+
+Should we also handle state if `self.place_t` not set? It is always set in `over_goal` transition before `place`. Good.
+
+Potential issue with `p["goal"][2] > self.stash["obj0"][2] + 0.05` in `open` phase: if the target is suspended, but object is not held? No.
+
+Let's craft final code. Must be in ```python code block. No extra text.
+
+Need ensure class name `Gen`. The step function exactly as original with change. Use np imported.
+
+Let's think about "held(p)" imported but maybe no use; okay.
+
+Could there be a requirement to not modify "当前实现" beyond 20 lines; our output will be original with small change, but maybe using `np.array` etc. Good.
+
+Let's also check if `p["goal"]` is a numpy array; if not maybe `p["goal"][2]` could fail? In original, `goal = p["goal"]`; `goal + [0,0,0.08]` works if list? If list + list would concatenate not elementwise? Actually if p["goal"] is list, list + [0,0,0.08] gives 6-element list, not good. So they must be numpy arrays. good.
+
+Potential issue: In high suspended hold, we use `return self.move_to(p, self.place_t)` with CLOSE; `move_to` might use self.gripper_cmd but also maybe computes a clipping on action; fine.
+
+Would it be better to set `self.phase = "done"` after holding? No, need hold until episode ends.
+
+Let's produce final code. Need maybe add docstring explaining one change. That's fine.
+
+But wait another possible problem: `self.stash["obj0"]` is set only if not present, but it is local `obj0` at start. `self.stash.setdefault("obj0", p["obj"].copy())` returns existing if already; but each episode `self.stash` maybe new? BaseCaP perhaps resets. fine.
+
+Let's finalize.
+## content (len=2278)
+```python
+import numpy as np
+from cap_policies import BaseCaP, held, OPEN, CLOSE
+
+class Gen(BaseCaP):
+    """针对 slip：目标悬空时不再松爪，保持闭合并维持在放置点。"""
+    def step(self, p, info, step):
+        obj0 = self.stash.setdefault("obj0", p["obj"].copy())
+        goal = p["goal"]
+        if self.phase == "init":
+            self.phase, self.t, self.hover = "hover", 0, obj0 + [0, 0, 0.10]
+        if self.phase == "hover":
+            self.t += 1
+            self.gripper_cmd = OPEN
+            if self.at(p, self.hover) or self.t >= 12:
+                self.phase, self.t, self.target = "descend", 0, obj0 + [0, 0, 0.02]
+            return self.move_to(p, self.hover)
+        if self.phase == "descend":
+            self.t += 1
+            self.gripper_cmd = OPEN
+            if self.t >= 5:
+                self.phase, self.t = "close", 0
+            return self.move_to(p, self.target)
+        if self.phase == "close":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if self.t >= 5:
+                self.phase, self.t = "lift", 0
+            return np.array([0, 0, 0, CLOSE])
+        if self.phase == "lift":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if self.t >= 4:
+                self.phase, self.t, self.over = "over_goal", 0, goal + [0, 0, 0.08]
+            return np.array([0, 0, 0.5, CLOSE])
+        if self.phase == "over_goal":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if self.at(p, self.over) or self.t >= 12:
+                self.phase, self.t, self.place_t = "place", 0, goal + [0, 0, 0.02]
+            return self.move_to(p, self.over)
+        if self.phase == "place":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if self.t >= 4:
+                self.phase, self.t = "open", 0
+            return self.move_to(p, self.place_t)
+        if self.phase == "open":
+            self.t += 1
+            if p["goal"][2] > self.stash["obj0"][2] + 0.05:
+                self.gripper_cmd = CLOSE
+                return self.move_to(p, self.place_t)
+            self.gripper_cmd = OPEN
+            if self.t >= 3:
+                self.phase = "done"
+            return np.array([0, 0, 0, OPEN])
+        self.gripper_cmd = OPEN
+        return np.array([0, 0, 0, OPEN])
+```

@@ -1,0 +1,516 @@
+{
+  "replay": {
+    "C3": {
+      "final_dev_rate": 0.53,
+      "accepted": 20,
+      "decisions": [
+        {
+          "round": 1,
+          "accepted": true,
+          "rate": 0.53,
+          "p": null
+        },
+        {
+          "round": 2,
+          "accepted": true,
+          "rate": 0.54,
+          "p": null
+        },
+        {
+          "round": 3,
+          "accepted": true,
+          "rate": 0.53,
+          "p": null
+        },
+        {
+          "round": 4,
+          "accepted": true,
+          "rate": 0.53,
+          "p": null
+        },
+        {
+          "round": 5,
+          "accepted": true,
+          "rate": 0.53,
+          "p": null
+        },
+        {
+          "round": 6,
+          "accepted": true,
+          "rate": 0.53,
+          "p": null
+        },
+        {
+          "round": 7,
+          "accepted": true,
+          "rate": 0.53,
+          "p": null
+        },
+        {
+          "round": 8,
+          "accepted": true,
+          "rate": 0.53,
+          "p": null
+        },
+        {
+          "round": 9,
+          "accepted": true,
+          "rate": 0.53,
+          "p": null
+        },
+        {
+          "round": 10,
+          "accepted": true,
+          "rate": 0.53,
+          "p": null
+        },
+        {
+          "round": 11,
+          "accepted": true,
+          "rate": 0.53,
+          "p": null
+        },
+        {
+          "round": 12,
+          "accepted": true,
+          "rate": 0.53,
+          "p": null
+        },
+        {
+          "round": 13,
+          "accepted": true,
+          "rate": 0.53,
+          "p": null
+        },
+        {
+          "round": 14,
+          "accepted": true,
+          "rate": 0.53,
+          "p": null
+        },
+        {
+          "round": 15,
+          "accepted": true,
+          "rate": 0.53,
+          "p": null
+        },
+        {
+          "round": 16,
+          "accepted": true,
+          "rate": 0.53,
+          "p": null
+        },
+        {
+          "round": 17,
+          "accepted": true,
+          "rate": 0.53,
+          "p": null
+        },
+        {
+          "round": 18,
+          "accepted": true,
+          "rate": 0.53,
+          "p": null
+        },
+        {
+          "round": 19,
+          "accepted": true,
+          "rate": 0.53,
+          "p": null
+        },
+        {
+          "round": 20,
+          "accepted": true,
+          "rate": 0.53,
+          "p": null
+        }
+      ]
+    },
+    "C4-crash": {
+      "final_dev_rate": 0.53,
+      "accepted": 20,
+      "decisions": [
+        {
+          "round": 1,
+          "accepted": true,
+          "rate": 0.53,
+          "p": null
+        },
+        {
+          "round": 2,
+          "accepted": true,
+          "rate": 0.54,
+          "p": null
+        },
+        {
+          "round": 3,
+          "accepted": true,
+          "rate": 0.53,
+          "p": null
+        },
+        {
+          "round": 4,
+          "accepted": true,
+          "rate": 0.53,
+          "p": null
+        },
+        {
+          "round": 5,
+          "accepted": true,
+          "rate": 0.53,
+          "p": null
+        },
+        {
+          "round": 6,
+          "accepted": true,
+          "rate": 0.53,
+          "p": null
+        },
+        {
+          "round": 7,
+          "accepted": true,
+          "rate": 0.53,
+          "p": null
+        },
+        {
+          "round": 8,
+          "accepted": true,
+          "rate": 0.53,
+          "p": null
+        },
+        {
+          "round": 9,
+          "accepted": true,
+          "rate": 0.53,
+          "p": null
+        },
+        {
+          "round": 10,
+          "accepted": true,
+          "rate": 0.53,
+          "p": null
+        },
+        {
+          "round": 11,
+          "accepted": true,
+          "rate": 0.53,
+          "p": null
+        },
+        {
+          "round": 12,
+          "accepted": true,
+          "rate": 0.53,
+          "p": null
+        },
+        {
+          "round": 13,
+          "accepted": true,
+          "rate": 0.53,
+          "p": null
+        },
+        {
+          "round": 14,
+          "accepted": true,
+          "rate": 0.53,
+          "p": null
+        },
+        {
+          "round": 15,
+          "accepted": true,
+          "rate": 0.53,
+          "p": null
+        },
+        {
+          "round": 16,
+          "accepted": true,
+          "rate": 0.53,
+          "p": null
+        },
+        {
+          "round": 17,
+          "accepted": true,
+          "rate": 0.53,
+          "p": null
+        },
+        {
+          "round": 18,
+          "accepted": true,
+          "rate": 0.53,
+          "p": null
+        },
+        {
+          "round": 19,
+          "accepted": true,
+          "rate": 0.53,
+          "p": null
+        },
+        {
+          "round": 20,
+          "accepted": true,
+          "rate": 0.53,
+          "p": null
+        }
+      ]
+    },
+    "C4": {
+      "final_dev_rate": 0.53,
+      "accepted": 1,
+      "decisions": [
+        {
+          "round": 1,
+          "accepted": true,
+          "rate": 0.53,
+          "p": 4.76837158203125e-07
+        },
+        {
+          "round": 2,
+          "accepted": false,
+          "rate": 0.54,
+          "p": 1.0
+        },
+        {
+          "round": 3,
+          "accepted": false,
+          "rate": 0.53,
+          "p": 1.0
+        },
+        {
+          "round": 4,
+          "accepted": false,
+          "rate": 0.53,
+          "p": 1.0
+        },
+        {
+          "round": 5,
+          "accepted": false,
+          "rate": 0.53,
+          "p": 1.0
+        },
+        {
+          "round": 6,
+          "accepted": false,
+          "rate": 0.53,
+          "p": 1.0
+        },
+        {
+          "round": 7,
+          "accepted": false,
+          "rate": 0.53,
+          "p": 1.0
+        },
+        {
+          "round": 8,
+          "accepted": false,
+          "rate": 0.53,
+          "p": 1.0
+        },
+        {
+          "round": 9,
+          "accepted": false,
+          "rate": 0.53,
+          "p": 1.0
+        },
+        {
+          "round": 10,
+          "accepted": false,
+          "rate": 0.53,
+          "p": 1.0
+        },
+        {
+          "round": 11,
+          "accepted": false,
+          "rate": 0.53,
+          "p": 1.0
+        },
+        {
+          "round": 12,
+          "accepted": false,
+          "rate": 0.53,
+          "p": 1.0
+        },
+        {
+          "round": 13,
+          "accepted": false,
+          "rate": 0.53,
+          "p": 1.0
+        },
+        {
+          "round": 14,
+          "accepted": false,
+          "rate": 0.53,
+          "p": 1.0
+        },
+        {
+          "round": 15,
+          "accepted": false,
+          "rate": 0.53,
+          "p": 1.0
+        },
+        {
+          "round": 16,
+          "accepted": false,
+          "rate": 0.53,
+          "p": 1.0
+        },
+        {
+          "round": 17,
+          "accepted": false,
+          "rate": 0.53,
+          "p": 1.0
+        },
+        {
+          "round": 18,
+          "accepted": false,
+          "rate": 0.53,
+          "p": 1.0
+        },
+        {
+          "round": 19,
+          "accepted": false,
+          "rate": 0.53,
+          "p": 1.0
+        },
+        {
+          "round": 20,
+          "accepted": false,
+          "rate": 0.53,
+          "p": 1.0
+        }
+      ]
+    },
+    "C4-lenient": {
+      "final_dev_rate": 0.53,
+      "accepted": 1,
+      "decisions": [
+        {
+          "round": 1,
+          "accepted": true,
+          "rate": 0.53,
+          "p": 4.76837158203125e-07
+        },
+        {
+          "round": 2,
+          "accepted": false,
+          "rate": 0.54,
+          "p": 1.0
+        },
+        {
+          "round": 3,
+          "accepted": false,
+          "rate": 0.53,
+          "p": 1.0
+        },
+        {
+          "round": 4,
+          "accepted": false,
+          "rate": 0.53,
+          "p": 1.0
+        },
+        {
+          "round": 5,
+          "accepted": false,
+          "rate": 0.53,
+          "p": 1.0
+        },
+        {
+          "round": 6,
+          "accepted": false,
+          "rate": 0.53,
+          "p": 1.0
+        },
+        {
+          "round": 7,
+          "accepted": false,
+          "rate": 0.53,
+          "p": 1.0
+        },
+        {
+          "round": 8,
+          "accepted": false,
+          "rate": 0.53,
+          "p": 1.0
+        },
+        {
+          "round": 9,
+          "accepted": false,
+          "rate": 0.53,
+          "p": 1.0
+        },
+        {
+          "round": 10,
+          "accepted": false,
+          "rate": 0.53,
+          "p": 1.0
+        },
+        {
+          "round": 11,
+          "accepted": false,
+          "rate": 0.53,
+          "p": 1.0
+        },
+        {
+          "round": 12,
+          "accepted": false,
+          "rate": 0.53,
+          "p": 1.0
+        },
+        {
+          "round": 13,
+          "accepted": false,
+          "rate": 0.53,
+          "p": 1.0
+        },
+        {
+          "round": 14,
+          "accepted": false,
+          "rate": 0.53,
+          "p": 1.0
+        },
+        {
+          "round": 15,
+          "accepted": false,
+          "rate": 0.53,
+          "p": 1.0
+        },
+        {
+          "round": 16,
+          "accepted": false,
+          "rate": 0.53,
+          "p": 1.0
+        },
+        {
+          "round": 17,
+          "accepted": false,
+          "rate": 0.53,
+          "p": 1.0
+        },
+        {
+          "round": 18,
+          "accepted": false,
+          "rate": 0.53,
+          "p": 1.0
+        },
+        {
+          "round": 19,
+          "accepted": false,
+          "rate": 0.53,
+          "p": 1.0
+        },
+        {
+          "round": 20,
+          "accepted": false,
+          "rate": 0.53,
+          "p": 1.0
+        }
+      ]
+    }
+  },
+  "null_accept_rate": {
+    "C3": 1.0,
+    "C4-crash": 0.97,
+    "C4": 0.019,
+    "C4-lenient": 0.048
+  },
+  "approximate": true,
+  "caveat": "重放假设候选序列固定; 首次拒绝后路径会与真闭环分叉"
+}

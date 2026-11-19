@@ -1,0 +1,249 @@
+# model=deepseek-v4-pro max_tokens=32768
+## reasoning
+我们需要回答用户。要求输出一个完整类，做一处最小改动。需要理解当前实现和失败归因。不能重复已试过被拒改动。被拒的列表模糊：“无任何不一致对, 改动等于没改”，可能是之前尝试修改成了不一致，被拒。需要给一个新的最小改动。
+
+先分析当前策略。
+
+当前代码：
+init -> hover at obj0+[0,0,0.10]
+hover: t+=1, open, if at hover or t>=12 -> descend target obj0+[0,0,0.02]
+descend: t+=1, open, if t>=5 -> close
+close: t+=1, close, if t>=5 -> lift
+lift: t+=1, close, if t>=4 -> over_goal = goal+[0,0,0.08] ; return [0,0,0.5, CLOSE] (up)
+over_goal: t+=1, close, if at over or t>=12 -> place target goal+[0,0,0.02]
+place: t+=1, close, if t>=4 -> open
+open: t+=1, gripper_cmd = CLOSE (changed to keep closed), if t>=3 -> done; return zeros + CLOSE. done holds closed.
+
+失败 slip 53/56。提示：抓起来又掉了：运输速度过快 / 松爪时机过早 / 夹持力不足。当前代码在 open 阶段已经保持闭合，所以松爪不是问题。但 lift 阶段直接向上 0.5 4 步，可能太快，导致物体滑落。over_goal 移动也可能速度过快。抓取闭合力不足？动作夹爪 +1/-1 不是力控制，只能开合，闭合阶段 5 步持续 CLOSE，可能足够。但是 lift 阶段同时向上 0.5 每步，且夹爪 CLOSE，可能运动过快，惯性和摩擦导致掉落。高处持物最大 2.5cm? 提示最高持物 2.5cm 可能是抓取后物体被提到仅 2.5cm 就掉了。运输速度过快。
+
+最小改动：降低 lift 速度？例如 lift 阶段 z 增量从 0.5 改为 0.25 或 0.15，并可能增加步数。但当前 lift 固定 4 步 0.5 = 2cm? 等等动作增量约 1.0 = 5cm，所以 0.5 = 2.5cm 每步。4 步=10cm。可能太快。抓取目标悬空时，目标可能高，从对象到目标需要移动。lift 仅上 4 步 2.5cm 一共 10cm，可能不够；但 over_goal移动有水平+高度。
+
+slip 提示“运输速度过快”，所以减小速度最直接。做一个最小改动：将 lift 阶段的 z 增量从 0.5 减小到 0.3 或 0.25，并保持时长？如果速度减小但仍然是 4 步，提升高度变少，可能影响后续；但目标悬空 26/53, need enough lift? 如果 lift 不够，可能撞到障碍。但当前成功仅44%。减少速度可能减少 slip 但可能撞障碍或不到目标。也许一个改动：在 over_goal 阶段用 move_to 而非直接速度，move_to 本身使用 self.K P 增益，可能速度由距离决定，更平滑。但 move_to 在 lift 阶段没有使用，直接 array。也许改用 move_to(p, over) 或 move_to(p, self.over) 在 lift? 需要确保提升到安全高度。当前 lift 直接向上 0.5 每步，持续时间短，提升 10cm。如果改成 move_to(p, goal + [0,0,0.10])? 但 lift 阶段还没设定 over? 可设目标为 goal+... 但有可能在物体上方。move_to 会同时水平移动，可能运输更快? Actually move_to returns action increments toward target, likely using P gain * error. If target is over_goal, it will move diagonal, possibly fast horizontally and vertically causing slip. Maybe do slower.
+
+提示三项：运输速度过快/松爪时机过早/夹持力不足。由于 open 已经闭合，不松爪。夹持力不足可以通过在 lift/运输过程中持续 CLOSE 保持，当前已经这样。速度过快减少动作幅度。
+
+最小改动：将 lift 阶段的 z 增量从 0.5 改为 0.3，并把 over_goal 阶段使用 move_to 但可能 K 高? We don't know K. Could reduce via move_to slow parameter? move_to has slow=1.0, can set slow=0.5? Need know interface. BaseCaP move_to(p, target, slow=1.0). We can pass slow lower? It likely multiplies action. That may slow movement. Use slow=0.5 in over_goal? But move_to already may have bounded output. Could be.
+
+Maybe better fix: add a "lift" that raises vertically slowly, and if object slip detected? Held(p) function tells if object in hand. Could check and if lost, maybe re-grasp? But not minimal.
+
+Need think about noise. Observation noise sigma 0.01 (1cm). This affects at(p) tol=0.012? tol 1.2cm comparable noise. Should filter/average/hysteresis. But failure slip not due to noise? maybe. But instructions suggest "需要过滤、平均、或加迟滞的地方优先考虑" due to noise. Could be relevant to place_offset? But cluster 95% slip.
+
+Need output a complete class. Need choose minimal modification.
+
+Let's examine current policy for possible issue causing slip:
+
+- close phase: stays for 5 steps with CLOSE, not moving. Good.
+- lift phase: moves upward at 0.5 for 4 steps (2.5cm/step? Wait 1.0=5cm, so 0.5=2.5cm per step). The action is end-effector incremental. It also sets gripper_cmd = CLOSE, so move_to? Actually returns np.array([0,0,0.5, CLOSE]) directly. That's large rapid motion. In 4 steps, 10cm upward. Might jerk object and cause slip. The object might not be fully centered; acceleration missing, velocity discontinuity from 0 to 2.5cm per step. Could cause slip.
+
+- over_goal phase: uses move_to(p, self.over), where self.over = goal+0.08. move_to likely computes action = K*(target-current). If target far, action may be large, possibly clipped. Speed could be high. Could be large horizontal and vertical movement causing slip. But with at or t>=12, time limited.
+
+Could change over_goal to use a slow parameter: return self.move_to(p, self.over, slow=0.6) maybe reduces speed. In lift, reduce z to 0.25. But one minimal change only.
+
+Potential change: in over_goal, set slow=0.5 to reduce transport speed. But impact? Need understand move_to slow. If slow multiplies action? Likely scale action by factor slow. Lower slow means slower. That would directly address transport speed. Also slip cluster says "运输速度过快". So use slow on transport moves.
+
+Current returns:
+- hover/d descend move_to default slow=1.0
+- lift direct.
+- over_goal move_to default.
+- place move_to default.
+
+Could set transport move_to slow=0.4 for over_goal and place? But only one change. Maybe use slow=0.5 in over_goal only. But lifting is direct too fast.
+
+Alternative: change lift to smaller increments and maybe increase duration to maintain height. For example use self.t < 8, z=0.25. But involves more than one line? Could be one change of value 0.5 to 0.25. But height reduced from 10cm to 5cm if t=4 unchanged. That might be too low to move to over_goal, but over_goal will move from lower height up, maybe diagonal and might hit object? The object is in gripper; obstacles? We don't know.
+
+Maybe adjust lift to use `self.target = goal + [0,0,0.10]` and `return self.move_to(p, self.target, slow=0.5)`, but that changes structure. Need minimal.
+
+Let's consider previous rejected modifications. The list:
+1. [第 4 轮被拒] 无任何不一致对, 改动等于没改
+2. [第 5 轮被拒] 无任何不一致对, 改动等于没改
+3. [第 7 轮被拒] p=1.000 >= 0.05 或方向不为正 (改进 0 vs 退步 1)
+4. [第 8 轮被拒] p=1.000 >= 0.05 或方向不为正 (改进 0 vs 退步 1)
+5. [第 9 轮被拒] 无任何不一致对, 改动等于没改
+6. [第 10 轮被拒] 无任何不一致对, 改动等于没改
+7. [第 11 轮被拒] 无任何不一致对, 改动等于没改
+8. [第 12 轮被拒] p=1.000 >= 0.05 或方向不为正 (改进 0 vs 退步 1)
+
+"不一致对" likely refers to paired evaluation stats; "改动等于没改" maybe the generated class identical to current? We must make a real change. The rejected changes may include exactly reducing speed or slow? We don't know. Need try something different that hasn't been rejected.
+
+Potential fixes for slip:
+- Increase closure force by keeping CLOSE for longer before lift? Already close 5. Could increase to 8? That may improve grasp stability.
+- In close phase, perhaps grip force not enough: add a squeeze motion? Not possible.
+- Delay lift start until held(p) confirms object is grasped? Could avoid lifting if not held. But current always lifts after close 5; if grasp failed, lifting without object then maybe later no slip? Actually if not held, later object remains on table, not at goal. Failure? But slip cluster says "抓起来又掉了", meaning held then lost. To ensure grasp, use held(p) check before lift: after close phase t>=5, if held(p) then lift else maybe retry? But one change could be: only transition to lift if `held(p)`; otherwise continue closing/retry? That could improve grasp but if not held, we need some behavior. Minimal maybe `if self.t >= 5 and held(p):` transition. If not held, keep closing? That may help if grasp settled late. But if never holds, stuck until max steps. Not ideal. Could add fallback after t>=10. But additional changes.
+
+- Lower the lift speed: direct likely biggest slip cause.
+- Use `move_to` for lift with a target directly above current object? Could be too much.
+
+Given hints: "运输速度过快"， so slow transport. One minimal change: reduce `lift` z from 0.5 to 0.2, maybe increase steps to 10 to reach same height. But output requires one change? We can modify one phase maybe two values? If we reduce speed but keep 4 steps, total lift height = 4cm (0.2*2.5? Wait unit 1.0=5cm, 0.2=1cm, 4 steps=4cm) vs 10cm. That might be too low. Could set t >= 8 with z=0.25 (0.25*5=1.25cm per step, 8=10cm). That's two changes: value 0.5->0.25, t>=4->t>=8. But maybe acceptable as one "slower transport" change. But user says "一处最小改动", should avoid multi-change. Maybe use `return self.move_to(p, self.over, slow=0.5)` in lift? Hmm.
+
+We can keep lift duration but change action magnitude and use move_to with target? Let's identify one single line edit that likely improves.
+
+Maybe in `over_goal`, change `return self.move_to(p, self.over)` to `return self.move_to(p, self.over, slow=0.6)`. That directly slows transport. But the initial lift vertical still fast. However slip may occur during horizontal transport more than vertical? "运输速度过快" includes over_goal. If only slow over_goal, may reduce slip during longer horizontal move. This is a single line change. It does not address initial upward jerk but could help.
+
+What does `move_to` do? Need maybe inspect BaseCaP? Not provided, but from interface: self.K P gain, move_to(p, target, slow=1.0) -> action. It might compute error = target - current; action = self.K*error; clip maybe to max per step; slow multiplies. If so vertical lift direct uses raw 0.5 not filtered.
+
+Potential change in lift: instead of raw action, use `return self.move_to(p, self.over, slow=0.6)`? But during lift phase, we don't want horizontal movement; we want go up. Could set target = current gripper + [0,0,0.10]? We can in init set lift target? But minimal.
+
+Maybe one change: in lift phase, change z from 0.5 to 0.2 and t from 4 to 10. But that's two changes. Could we just change `return np.array([0, 0, 0.5, CLOSE])` to `return np.array([0, 0, 0.25, CLOSE])` and leave t>=4. But as noted total lift less, maybe over_goal will still move upward. In over_goal, target is goal+0.08; if current height lower than target, move_to will move upward and horizontally. That upward movement may happen with object possibly at lower altitude, but move_to speed maybe high. Could be okay, but reduces initial jerk.
+
+Maybe set lift to lower speed but use a longer lift phase: `if self.t >= 8`. We can include both in output. Is that considered "一处最小改动"? The instruction says "不要同时修多个问题". This is one issue: transport speed. Adjusting duration and speed is part of one fix. OK.
+
+But we need provide full class. We can write same code with lift speed slower and duration longer. Maybe also could change over_goal slow? That would be second fix; avoid.
+
+Let's reason about the environment and dynamics. 7-DoF arm increment actions. The object is in gripper; held(p) checks closed and object between fingers. Slip occurs when object falls out due to acceleration. The close phase gives grasp. Then lift phase moves up with constant velocity over 4 steps. At step transition from close (0 velocity) to lift (0.5) is large impulse. Reducing to 0.15 maybe less. But the total upward movement should be enough to clear. We can raise for more steps. Let's set lift phase t>=8, z=0.25 (1.25cm per step, total 10cm). This keeps same height but slower, reducing acceleration. Similarly maybe z=0.2 for 10 steps (2? Actually 0.2=1cm per step, 10 steps=10cm). That would be 10 steps total, maybe too long but max 50. Current lift 4 steps. If we use 10 steps, okay. But slower but total possible.
+
+Could also check held(p) during lift? If lost, maybe stop? But would require more.
+
+Need choose a minimal single change. Let's inspect current phases:
+- hover max 12 steps
+- descend 5
+- close 5
+- lift 4
+- over_goal max 12
+- place 4
+- open 3
+Total max ~45 if at not used. So can extend lift to 8 or 10 within 50.
+
+If reduce lift speed and extend duration, total >? hover 12 + descend 5 + close 5 + lift 8 + over_goal 12 + place 4 + open 3 =49. That's within 50. If 10 steps, total 51. So lift max 8 is safe? 12+5+5+8+12+4+3=49. Yes. Use 8 steps with z=0.25 yields 8*1.25cm=10cm. Good. That may be the best.
+
+But consider that after 8 steps, object is at 10cm above start. Over_goal target is goal+0.08 (8cm). If start object height maybe similar. So OK.
+
+Potential issue: slower lift might cause the object to slip due to prolonged vertical motion? Slower should reduce slip.
+
+Let's implement:
+if self.phase == "lift":
+    self.t += 1
+    self.gripper_cmd = CLOSE
+    if self.t >= 8:
+        self.phase, self.t, self.over = "over_goal", 0, goal + [0, 0, 0.08]
+    return np.array([0, 0, 0.25, CLOSE])
+
+Only changes t>=4 to t>=8 and z 0.5 to 0.25. That's one fail cluster fix. But could be seen as two modifications. We can frame as "lowers lift speed and extends duration to maintain clearance; 针对 slip 运输速度过快".
+
+Is there any issue with `held(p)`? The `held` function may not be used. Could use it to improve grasp detection: in close phase, if after 5 steps but not held, continue closing for up to maybe 10 then lift anyway. But that is more.
+
+Let's consider the failure data: "最高持物 2.5cm" suggests the object is lifted only 2.5cm then dropped. Since current lift goes 2.5cm in first step (0.5*5cm=2.5cm). So "最高持物 2.5cm" exactly corresponds to dropping after first lift step! That is strong evidence: the robot raises object by 2.5cm in one step and object slips immediately. So fix must reduce first lift increment. If we set z=0.25, first step raises 1.25cm; maybe object still slips? Maybe need even lower, e.g., 0.2 (1cm). Slip threshold maybe around 2.5cm? The hint "最高持物 2.5cm" indicates they measured maximum height while holding object; since current first lift is 2.5cm, they lost after that. Reducing first lift to 1.25cm may maintain hold. That could be enough. Then later raise to full height over steps. So z=0.25 likely might succeed. Could use z=0.3 (1.5cm) perhaps. But to be safe, very slow z=0.2 (1cm). With t>=10, total 10cm but total steps 51 as noted. Maybe t>=10 slightly exceeds 50 if all phases max. But many phases may end earlier due to at. However at for hover/over/place may not be within time. Max could be 51. The step limit 50; if last step 50 maybe open phase not completed? Actually if total max 51, on step 50 it would be in open phase t=2? Let's compute. Start step count from 0. If hover max 12 steps: steps 0-11. descend 5: 12-16. close 5: 17-21. lift 10: 22-31. over_goal 12: 32-43. place 4: 44-47. open 3: 48-50. Wait step 50 is last step? The environment says每回合最多50步, step index 0..49 maybe. If our max totals 51, we may not finish open. Need keep within 50. Let's compute accurately with max durations:
+hover: 12 (t increments until 12? condition t>=12) so steps 0-11.
+descend: 5 (steps 12-16)
+close: 5 (17-21)
+lift: L steps
+over_goal: max 12 (could be t>=12)
+place: 4
+open: 3
+
+Total max = 12+5+5+L+12+4+3 = 41 + L. For L=8 total 49. For L=9 total 50? 41+9=50. If step count includes step 0 as first, after 50 steps indexes 0-49. Total max 50 means last phase open would have t maybe? For L=9 total 50 phases, but open 3 steps may be cut. Need ensure critical later phases not cut too much. But success measured at round end; if object in gripper over goal maybe maybe success if object not released? Actually success judged at end: object distance to goal <5cm. If hold closed and not place, object may be in gripper not at goal, but distance may be close. Better to still place. With L=8 total 49, last step 48 open maybe t=0? If at final step 49 open t=1 maybe not done but final object? It may still be close to goal. OK.
+
+If L=10 total 51, might not reach open within 50. Could still hold object near goal; maybe acceptable but could be close. But cut too close.
+
+So L=8 and z=0.25 yields total 49. Good.
+
+Could choose z=0.2 L=10 not safe. So z=0.25 L=8.
+
+Alternatively z=0.22 L=9 total 50, raise 9*1.1=9.9cm. But values round. We'll use 0.25 8.
+
+Let's verify held function? Not needed.
+
+Need output full class. Ensure only import numpy and cap_policies. Need class Gen(BaseCaP). Docstring one sentence. step method same as current with lift modified. That's likely.
+
+But let's think if there is a possible issue: The object start may be high; raising 10cm then moving to over goal may be okay. If goal is low? Over goal = goal + 0.08. Place target goal+0.02. Good.
+
+Could also use `slow` in move_to for lift? Not applicable. The change of z to 0.25 reduces action magnitude; but in terms of physical speed, 0.25 corresponds to 1.25 cm per step. Still maybe high but lower than before.
+
+Should we maybe reduce more to 0.2 and L=9? 0.2=1cm per step; L=9 gives 9cm. total 50. The current safe clearance perhaps 8cm over_goal. Need at least 8cm. 9cm suffices. 0.2 may more effectively prevent slip. Which is better? We need choose. The first step currently 2.5cm leads to drop. To avoid slip, lower to 1cm is safer. If use 0.25 (1.25cm), maybe still too much. The threshold might be between 1.25 and 2.5. Without knowing, we might prefer 0.2. But L=9 total 50; over_goal place may be squeezed. Could reduce hover max or close? Not allowed. Could choose z=0.2 L=8 total height 8cm (exact over_goal height 8cm). That may be enough if goal not higher than start? Over_goal = goal+0.08. If goal lower than object start? Hmm. If start object on table/ground, goal may be same height. So 8cm lift gives gripper at start+8cm, while over_goal target goal+8cm. If start height approx goal height, exactly at target height. Good. If goal higher, might be lower, but over_goal move can adjust. So z=0.2 L=8 yields 8cm lift, matching over_goal target height. Total steps 41+8=49. This is likely safer. But is z=0.2 (1cm) enough? Slower. Use z=0.2 L=8.
+
+Wait earlier current z=0.5*4=10cm. If we change to z=0.2*8=8cm. Since over_goal is 0.08 (8cm) above goal. The object start might be at some height. If goal and object start same height, moving up 8cm gets to target height. So we don't need 10cm; 8cm suffices if no obstacles. Current over_goal target also goal+0.08. So aligning lift height to 8cm is logical. Use z=0.2 and t>=8. That's two changes. Total lift duration 8 not 4.
+
+But note over_goal target is `goal + [0,0,0.08]`; if object start height is lower than goal? We lift object from obj0 height. If goal is higher, lift 8cm above obj may not reach goal+8; but over_goal move_to will move to target. So okay.
+
+Maybe reduce z to 0.2 but t>=8: first step 1cm. The object may still slip but hopefully not.
+
+Potential issue: If lift speed is smaller, the object may spend longer in contact with table? Actually after close, object maybe on table; lifting slowly may drag object against table? But close already closes fingers. The object may be resting on table; lifting vertically from table might need break contact; slow could be okay. Current fast jerk might break contact but also slip. Slow is better.
+
+Let's write code.
+
+Need ensure output only code block. The class docstring: """针对 slip 簇：降低提举速度并延长提举时间，避免首步 2.5cm 急动导致掉物。"""
+
+Step method exactly as original with lift modified:
+```
+        if self.phase == "lift":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if self.t >= 8:
+                self.phase, self.t, self.over = "over_goal", 0, goal + [0, 0, 0.08]
+            return np.array([0, 0, 0.2, CLOSE])
+```
+Everything else same.
+
+Check if `goal` variable defined before use: yes at top `goal = p["goal"]`.
+
+Let's consider if `self.over` used after setting. Yes.
+
+Potential concern: previous rejected changes maybe include exactly "reduce lift speed"? The list doesn't specify. If the evaluator sees it as already tried? Can't know. Need maybe choose a different one. The hints and data strongly point to this.
+
+Let's see if there is another issue: "松爪时机过早" but open phase now closed. Already changed. "夹持力不足" could be addressed by continuing close during lift. Already. "运输速度过快" not yet addressed. So our change is novel.
+
+Could there be a "no inconsistency" issue from previous attempts? They may have changed only a comment or variable but not actual action. Our change actual.
+
+Need maybe also reduce over_goal speed? But that may be harmful; we keep one change.
+
+Let's produce final code.
+
+But must ensure not rewriting `move_to` etc. Use numpy import. Return np.array length 4. All finite.
+
+Let's generate final.
+## content (len=2143)
+```python
+import numpy as np
+from cap_policies import BaseCaP, held, OPEN, CLOSE
+
+class Gen(BaseCaP):
+    """针对 slip 簇：降低提举速度并延长提举时间，避免首步 2.5cm 的急动导致物体滑落。"""
+    def step(self, p, info, step):
+        obj0 = self.stash.setdefault("obj0", p["obj"].copy())
+        goal = p["goal"]
+        if self.phase == "init":
+            self.phase, self.t, self.hover = "hover", 0, obj0 + [0, 0, 0.10]
+        if self.phase == "hover":
+            self.t += 1
+            self.gripper_cmd = OPEN
+            if self.at(p, self.hover) or self.t >= 12:
+                self.phase, self.t, self.target = "descend", 0, obj0 + [0, 0, 0.02]
+            return self.move_to(p, self.hover)
+        if self.phase == "descend":
+            self.t += 1
+            self.gripper_cmd = OPEN
+            if self.t >= 5:
+                self.phase, self.t = "close", 0
+            return self.move_to(p, self.target)
+        if self.phase == "close":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if self.t >= 5:
+                self.phase, self.t = "lift", 0
+            return np.array([0, 0, 0, CLOSE])
+        if self.phase == "lift":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if self.t >= 8:
+                self.phase, self.t, self.over = "over_goal", 0, goal + [0, 0, 0.08]
+            return np.array([0, 0, 0.2, CLOSE])
+        if self.phase == "over_goal":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if self.at(p, self.over) or self.t >= 12:
+                self.phase, self.t, self.place_t = "place", 0, goal + [0, 0, 0.02]
+            return self.move_to(p, self.over)
+        if self.phase == "place":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if self.t >= 4:
+                self.phase, self.t = "open", 0
+            return self.move_to(p, self.place_t)
+        if self.phase == "open":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if self.t >= 3:
+                self.phase = "done"
+            return np.array([0, 0, 0, CLOSE])
+        self.gripper_cmd = CLOSE
+        return np.array([0, 0, 0, CLOSE])
+```

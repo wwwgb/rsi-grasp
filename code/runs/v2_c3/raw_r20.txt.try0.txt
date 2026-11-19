@@ -1,0 +1,230 @@
+# model=deepseek-v4-pro max_tokens=32768
+## reasoning
+我们需要改进机器人抓取控制器，针对失败归因优先修 slip 簇。当前实现已经针对 slip 做过闭合判定更严格（gstate.sum()<0.05 且 held），但 dev 成功率仍 25%，slip 35/75。归因提示：抓起来又掉了: 运输速度过快 / 松爪时机过早 / 夹持力不足。
+
+我们需要只做一处最小改动，不超过20行增删合计。需要理解当前实现，找出 slip 原因，改动一处。失败归因优先修 slip，其他簇不动。
+
+观察当前实现：
+- hover 阶段：计算 obj0 平均，移动到 hover，12步超时。
+- descend：移动到目标上方0.02，5步超时？其实是 t>=5 就进入 close，不管是否到达？action 返回 move_to p target。这里可能有未到就闭合。
+- close：t 累加，夹爪闭合，held 判定：held(p) and gstate.sum()<0.05，需要连续 held_cnt>=8 且 hold 才 lift，或者 t>=20 强制 lift。这里可能未 grasp 稳定就 lift。
+- lift：移动到 hover，slow 从 40 递减到 15？ slow=max(8, 40-3*t) 直到25步。速度随时间越来越快（slow 值越小越快？move_to slow 越大越慢？需要看接口含义：self.move_to(p, target, slow=1.0) 默认 slow=1.0，可能 slow 越大动作越小？通常是 slow 越大越慢，因为 P gain 除以 slow 或步长限制。代码中 lift slow=max(8.0, 40.0-3.0*self.t)：t=0 slow=40，t=1 slow=37，慢慢加速到 t=11 slow=8，然后保持8。所以运输初期很慢，后段快。这可能是 slip 原因？slip 提示运输速度过快。但归因说优先修 slip，可以尝试进一步降低运输速度或保持较慢。但是当前改动要求只一处。
+
+- over_goal：slow=4.0，比较快。
+- place：没有 slow，默认1.0，可能太快？但 place_offset 簇不动。
+
+slip 簇: 最高持物 2.8cm，说明物体被抓起但很快掉了。可能 lift 阶段移动太快导致滑脱，或 close 判定不够稳定。
+
+当前 close 已有 held_cnt 连续8步且 hold 才进入 lift，但 gstate.sum()<0.05 开度阈值可能太严格？但这是针对 slip 已改的。也许问题在 lift 阶段速度过快。当前 lift slow 函数从 40 到 8，可能还是快。要修 slip，应该降低 lift 运输速度，比如 slow 保持较高值，或增加 slow 参数，或减少加速度。
+
+我们需要查看 move_to 使用 slow 的影响。从代码看 slow 传入 base move_to。常见实现可能 action = K * (target - grip) / slow? 或 clip 步长。slow 越大，步长越小。lift: slow=max(8.0, 40.0 - 3.0*self.t) 随时间减小，意味着后期速度加快。可能是为了在有限步内到达。如果降低速度，可能 transport 超时，但 slip 主要。
+
+但只能一处改动。可以改 lift 的 slow 计算，例如将 3.0 改为 2.0 或更小，使加速更慢；或者保持 min slow 更大，例如 slow=max(16.0, 40.0-3.0*self.t)。或者 clamp 更高。这属于一处。
+
+但需要注意总步数上限50，改变后可能影响成功率，但符合修 slip。
+
+另一个可能：close 阶段 t>=20 强制 lift，可能抓取失败但认为闭合不够久，如果抓取尚未完成就 lift。可以增加 close 持续时间？但 close 已 t>=20，且 held_cnt>=8 提前。如果抓不住，20步后仍 lift，导致 slip。可以修改 close 强制超时更长？但步数有限。不过 slip 提示夹持力不足，或许应增加闭合时间或力度？但夹爪控制只有 -1 闭合，没法加力。也许当前过早进入 lift 由于 held_cnt 逻辑问题？看 close 代码：
+```
+hold = held(p) and p["gstate"].sum() < 0.05
+self.stash["held_cnt"] = max(0, self.stash.get("held_cnt", 0) + (1 if hold else -1))
+if (self.stash["held_cnt"] >= 8 and hold) or self.t >= 20:
+    self.phase, self.t = "lift", 0
+```
+这里 held_cnt 是连续计数？如果 hold 为 True 加1，False 减1，并 clamp 0，所以连续8步为 True 才满足 held_cnt>=8 且当前 hold。否则 t>=20 强制 lift。如果物体没有稳定抓住，held_cnt 可能上下波动，但 t>=20 强制 lift，可能物体已经被夹住但没检测到？或者夹持力不足。
+
+减少 slip 可能应该：在 lift 阶段保持慢速，特别是开始 lift 时。当前 lift 开始 slow=40 较慢，但后面加速。可以改成 lift 全程慢速，比如 slow= 固定 8 或 10？原来是后期 8，前期更慢。如果改成固定 8（最小）或 12，可能更慢。但 slip 提示运输速度过快，所以应更慢，即 slow 更大。比如 slow=max(20.0, 40.0 - 3.0*self.t) 这样 min 20，或者 slow = 40 - 2*t 导致衰减更慢。
+
+但必须考虑 50 步限制。当前 lift 阶段最多25步。如果更慢可能无法到达 hover。但 hover 高度只比物体高 0.10，从目标 grasp 位置到 hover 距离短，应该不需太多步。实际上从 descend target obj0+0.02 到 hover obj0+0.10，垂直距离0.08，每步 5cm * (1/slow) maybe? 需要看 move_to 如何映射。假设 slow=40，每步动作大约 1.0 * (0.08/40?) 也许很小。可能不需要 25 步。因此降低速度可行。
+
+但改动必须最小，不超过20行。可以只改 lift 阶段 slow 计算。例如将：
+`return self.move_to(p, self.hover, slow=max(8.0, 40.0 - 3.0 * self.t))`
+改为：
+`return self.move_to(p, self.hover, slow=max(12.0, 40.0 - 2.0 * self.t))`
+这样 min slow 更高（12 vs 8），且衰减慢。改动一行。满足约束。
+
+但是否真的有效？可能 slip 主因不是速度，而是闭合判定或松爪时机。归因提示：“抓起来又掉了: 运输速度过快 / 松爪时机过早 / 夹持力不足”。当前 lift 阶段始终保持 CLOSE，没有问题；over_goal 和 place 也 CLOSE 直到 open 阶段。松爪时机过早可能指 open 阶段？当前 open 阶段：进入 open 后，t 累加，如果 goal z > obj0 z + 0.05（目标悬空？）则保持 CLOSE 并 move 回 place_t？这逻辑看着奇怪，可能是针对悬空目标避免松爪？实际上 open 阶段：
+```
+if p["goal"][2] > self.stash["obj0"][2] + 0.05:
+    self.gripper_cmd = CLOSE
+    return self.move_to(p, self.place_t)
+self.gripper_cmd = OPEN
+if self.t >= 3:
+    self.phase = "done"
+return np.array([0, 0, 0, OPEN])
+```
+如果目标悬空（goal z 高于 obj0+0.05），则不松开，而是继续移动回 place_t？这个很奇怪，可能是为了防止掉？但 slip 失败 13/35 目标悬空，说明悬空目标更容易滑脱。这里 open 阶段若悬空则保持 CLOSE 并移动，但移动可能太快导致物体掉落？不过 slip 的滑脱发生在 lift/transport，不是 open。
+
+要修 slip，最直接是降低运输速度，即 lift 和 over_goal 阶段 speed。但只能一处，可能选 lift 最相关，因为最高持物 2.8cm 说明 lift 后不久就掉了（还没来得及 transport）。lift 阶段从抓取点提升到 hover 只有 0.08m，当前 slow 从 40 降低到 8，在提升过程中可能加速过快导致滑脱。所以改 lift 更慢是合理的。
+
+我们需确认 move_to 的 slow 参数语义：通常 slow 越大动作越小？在 cap_policies 中 BaseCaP.move_to(self, p, target, slow=1.0) 可能实现：
+```
+def move_to(self, p, target, slow=1.0):
+    delta = target - p["grip"]
+    if np.linalg.norm(delta) > 0.1:
+        delta = delta / np.linalg.norm(delta) * 0.1 * slow? 
+```
+不太确定。但通常 slow 是速度因子，越大越慢。现有代码用 slow=4.0 在 over_goal（水平移动），place 默认1.0 较快。lift 用 40 到 8，说明 slow 大代表慢。因此增大 min slow 会变慢。
+
+修改 lift: `slow=max(12.0, 40.0 - 2.0 * self.t)` 这样开始 40，第1步38，递减到第14步12，然后保持12。相比原来第11步到8，后面保持8，新的更慢。这个改动一行。
+
+是否还有其他一处修改更有效？比如在 close 阶段不要强制 t>=20 lift，而是等待 held_cnt 更稳定；或者降低抓取后的初始提升速度。但要求只一处，选 lift slow 直观。
+
+也可能 slip 是“夹持力不足”因为闭合判定 gstate.sum()<0.05 太严格，实际闭合开度不到0.05但已夹紧？但当前已实施此改动，若仍 slip，可能还需降低阈值？但改动量超？不能同时改。
+
+另一个可能：在 close 阶段，held(p) 检查物体在指间，但噪声可能导致 held 不稳定，held_cnt 衰减太快。要修 slip，可提高 held_cnt 阈值，比如 from 8 to 10 或 12，确保抓得更稳才 lift。这也能减少“未夹紧就提升”。但当前失败归因提示 slip，且当前实现注释说“闭合判定更严格，必须指间物体且两指开度和<0.05才认为 hold，降低未夹紧就提升导致的滑脱。” 如果仍然 slip，可能在 lift 阶段移动太快。哪个更可能是原因？最高持物 2.8cm 表示物体被提升2.8cm后掉落，可能是提升过程中滑脱。如果闭合判定严格，但抓取力度不足，物体在提升时滑出。减速可能有效。但如果未夹紧就提升，可能在提升开始就掉，最高持物不应有2.8cm。所以速度是重要因素。
+
+我们选择修改 lift 阶段 slow 函数。不过需要确保改动不超过20行。只需修改一行，完全可以。
+
+但要注意：修改后 lift 可能超过 25 步上限？当前 lift 阶段 t>=25 则跳到 over_goal，不管是否到达 hover。慢速可能导致 25 步内未到达 hover，直接切换 over_goal，但物体可能仍在较低位置，然后横向移动时可能碰到目标或障碍？这反而有害。我们需要评估：lift 阶段从 grasp 点到 hover 距离 0.08m，每次动作 step 大小约 delta * K * slow? 实际上 move_to 可能将 delta 限制在 max_step=0.05? 没有具体实现，但假设 slow=40，每步动作约 0.05/40=0.00125? 那 25 步只能移动 0.03125，不到 0.08，无法到达 hover。当前实现 slow 从40递减到8，平均约20，25步可走 0.05/20*25=0.0625，也不够0.08？但实际距离可能不是 0.08，因为 descend target 是 obj0+0.02，hover 是 obj0+0.10，高度差0.08。也许 move_to 不是简单除以 slow，而是按比例。比如 action = K*(target-grip) * slow? 我们不太确定。但当前实现能成功 25%，说明 lift 阶段通常能在 25 步内到达或接近 hover。如果增大 slow（更慢），可能 t>=25 时未到 hover，强制切换 over_goal，导致后续轨迹问题。但 over_goal 目标在 goal+0.08，如果高度不够，可能会斜着移动，可能碰撞。所以需要小心。
+
+或许更好的修改是降低后期加速斜率，但保持 min slow 不变？即只降低加速度，使速度增长更慢，但最终仍可到 8。比如 `slow=max(8.0, 40.0 - 2.0 * self.t)` 这样 min 仍 8，只是达到8的时间从第11步延后到第16步。这样平均慢一些，但最终最小速度不变，不会大幅增加总时间。改动一行：将 3.0 改为 2.0。这比提高 min slow 更安全，因为仍允许后期速度较快，只是初始阶段更慢，可能减少初始提升时的滑脱。符合“运输速度过快”可能指加速度过大？实际上初始速度慢后期快，可能是后期太快滑脱。但若 min 仍 8，后期仍快，可能仍 slip。但 slip 最高持物 2.8cm 可能在提升早期掉落，此时 slow 还很大，加速度不是主因。难以判断。
+
+另外，可以修改 close 阶段 duration 和 held_cnt 阈值，例如从8降到5？但那是更早 lift，不行。提高阈值到10，强制 t>=25 等。这可能更直接：确保抓取得更稳再提升。但 close 阶段 t>=20 上限可能已足够。如果 held_cnt 达到8已花8步，若改为10需要10步，仍在20内。这改动一行：`if (self.stash["held_cnt"] >= 10 and hold) or self.t >= 25:` 同时需要调整 lift 超时？这属于两处？改一个数字即可。但可能延长 close 时间，减少后续步数，可能影响 transport。但 slip 占47%，值得。
+
+但归因提示“松爪时机过早”未提到闭合时间不足，而是说“抓起来又掉了”。 close 阶段判定已很严格。我认为 transport 速度更可疑。
+
+我们需输出完整类，只改一处。可以选 lift 阶段 slow 计算。
+
+但让我们再仔细看代码中 over_goal 阶段 slow=4.0，这个速度较快。slip 可能在 transport 过程中（over_goal）掉，因为 over_goal 是横向移动，速度 fast。最高持物 2.8cm 可能发生在 lift 阶段？lift 阶段垂直提升 8cm，最高持物 2.8cm 说明没有到达 hover 就掉了，极可能 lift 阶段速度太快。所以改 lift 合理。
+
+为了不影响到达，我们可以保持后期 min slow 不变，只降低早期加速度：将 `40.0 - 3.0 * self.t` 改为 `40.0 - 1.5 * self.t`，这样的 max(8, 40-1.5t) 在 t=0 时40，t=21 时8.5，在22步达到8，整个 lift 阶段更慢，但 25 步内可能仍能接近。但更保守。
+
+然而我们不确定具体数值。可以改用固定 slow，比如 `slow=20.0` 全程，这样简单且确保速度慢。但 20 是否太慢？当前 lift 后期 8，如果全程 20，速度只有原来后期 40%，可能 25 步不够。当前原实现能成功，我们不宜大改。
+
+或许可以修改 move_to 在 lift 阶段增加一个“抓住后先暂停”的举动？比如在 lift 开头几秒返回零动作保持闭合，让物体稳定。但这会改变控制流，不是最小。
+
+另一个思路：在 close 阶段，一旦 held 成立后，不是立即升 lift，而是再多保持闭合几步？这已经由 held_cnt 实现。
+
+我们得决定一个改动。根据常见 FetchPickAndPlace 基准，通常抓取失败因为速度过快，减速有效。我选择修改 lift 阶段 slow 计算，使最小 slow 提高到 12，并将斜率从 3 降到 2。但那是两个改动（min 和斜率）。只改一处：改 `slow=max(8.0, 40.0 - 3.0 * self.t)` 为 `slow=max(12.0, 40.0 - 3.0 * self.t)`。这提高了最低速度限制，使运输后端更慢。最高持物 2.8cm 可能在加速后期掉，提高 min 可能有效。简单一行，改动小。
+
+但需要确保 lift 阶段 25 步内能到达 hover。假设 move_to 每步位移与 slow 成反比，原来 min slow 8，现在 min 12，速度降低 33%。原来可能刚好够，现在可能不够。也许改成只降低加速度：`slow=max(8.0, 40.0 - 2.0 * self.t)`，这样 min 不变，但前段更慢，后段达到8的时间稍晚。平均速度降低约 20%，对到达影响较小。这个更安全。且 slip 可能在提升初期加速度大时发生？不，加速度是速度变化，实际速度一直增加，初期速度慢，后期速度快。slip 可能后期速度太快。所以提高 min slow 更直接。
+
+如果担心到达，可以把 lift 阶段超时从 25 增加到 30，但这属于两处。如果提高 min slow，可能 lift 超时后未到达 hover 就进入 over_goal，导致 transport 从较低高度开始，可能撞到目标或滑脱。我们可以保持 min slow 不变，改为降低加速度：`slow=max(8.0, 40.0 - 1.5 * self.t)`，后期仍到8，只是达到时间从约11步延后到约21步，平均速度更低，且 25 步内后期仍有高速段但不会太久。这或许兼顾。
+
+总之必须选一个。
+
+我们看失败归因中 slip 有 35 例，目标悬空 13/35，桌面 22/35。悬空目标可能 lift 后没有支撑，更容易掉。所以减速 lift 尤其是针对悬空，因为从桌面抓取，桌面有支撑，悬空可能抓取点高度误差更大。
+
+我决定修改 lift 阶段的 slow 为固定较慢值，如 `slow=max(16.0, 40.0 - 3.0 * self.t)`。这提高 min slow 到 16，相对原 8 降速一半。但可能太慢。为了安全，选择 `slow=max(12.0, 40.0 - 3.0 * self.t)`。这适度提高最低速度。
+
+但需要确认一行改动不超过20行。可以。
+
+再考虑另一个更合理的修改：在 close 阶段，如果检测到 held 但 gstate 开度较小，则保持闭合；如果 forced lift at t>=20 时未 hold，可以不 lift 而继续尝试 close，直到 hold？但这会超时。或者调整 close 阶段：将强制 lift 条件从 `self.t >= 20` 改为 `self.t >= 30`，给更多时间抓取。但 slip 可能不是抓取时间不够，而是抓取力不够。
+
+最终我选择改 lift slow，将最低速度从 8 提高到 12，即 `max(12.0, 40.0 - 3.0 * self.t)`。输出完整类，只改那一行，注释说明针对 slip 运输速度过快。
+
+但根据要求，输出完整类，保留原有结构。我们需要在输出中只改一行。注释更新：“针对 slip：降低 lift 阶段运输速度，最低 slow 从 8 提高到 12，防止快速提升导致滑脱。” 这样说明。
+
+确保代码符合硬性约束：只有 import numpy, cap_policies 的 OPEN CLOSE held；返回值有限。改动仅一行代码。好的。
+
+但等一下，题目说“已经试过、被判定为无效或有害的改动（不要重复）（无）”，所以没有已知无效。
+
+我们还可以考虑另一种修 slip 的有效方法：在 lift 阶段开始时先保持静止几步再移动（即前几步动作返回微小或零）。但改变控制结构，行数可能多。一行改动最安全。
+
+确保不越界：当前 lift 阶段 t 从0开始，slow=max(12, 40-3t)，在 t=0时40，t=1时37，... t=9时13，t=10时10，t=11时 max(12, 7) = 12。所以实际从 t=0 到 t=10 slow 递减到10，然后 t=11 之后变为12（比原来 10? 原来 t=11 时 max(8, 7)=8）。新 slow 在 t=10 时 10，t=11 时 12，反而出现速度先增后降？因为 max(12, 40-3*11)=max(12,7)=12，而 40-3*10=10，所以 t=10 时 slow=10，t=11 时 slow=12，速度在 t=10 最快，之后变慢。这有点奇怪但可行。也许改为 max(12.0, 40-3*t) 会导致最小速度在 t=10 时 10，然后 t=11 跳回 12，不是单调减速。原 max(8, 40-3t) 也有类似，在 t=11 时为 max(8, 7)=8，之后稳定8，所以 t=11 才到 min 8。若新 min 12，则 t=10 时 10，t=11 时 12，说明速度在 t=10 达到最快（slow=10），然后突然变慢，这可能造成抖动。不好。应使 slow 单调递减趋近 min。应该用 `max(12.0, 40.0 - 3.0 * self.t)` 时确实在 t=10 时 10 < 12，然后 t=11 强制为12，所以 t=10 是最快点，之后慢下来。这会引入速度波动。为避免，最好用 `max(12.0, 40.0 - 2.0 * self.t)`？这样 t=14 时 40-28=12，之后保持12，单调递减到12。斜率2，min12。原 min8 改 min12 且斜率由3改2，这样更平滑。但这是两个改动？实际上是改那一行里的两个数字？即 `slow=max(12.0, 40.0 - 2.0 * self.t)`。这是一行代码，但改变了两个参数，可以视为一处修改（lift 阶段的 slow 策略）。改动仍小。
+
+我们还可以保持斜率3只改 min 为 10：`max(10.0, 40.0 - 3.0 * self.t)`，此时 t=10 时 10，之后保持10，单调递增速度到 min 10，不会波动。这可能是更好的折中：min slow 从 8 提高到 10，减少后期速度。斜率不变，单调。`max(10.0, 40.0 - 3.0 * self.t)`：t=0:40, t=1:37, ..., t=10:10, t=11:max(10,7)=10，稳定。这仅改 min 8 到 10，斜率不变，速度不会出现回头。改动一行，非常安全，对到达影响小。
+
+那么，提高 min slow 到 10 是否足够减少 slip？速度降低 20%（从8到10），可能不够。但也许 slip 改善需要更多。不过我们只能一处，且不能过度。
+
+如果担心效果不足，可以选择降低斜率使慢速段更长，如 `slow=max(8.0, 40.0 - 1.5 * self.t)`，min 仍 8，但在 t=21 才到 8，平均速度降低，且无波动。这仅将 3.0 改为 1.5，一行，更平滑。但后期 min 仍 8，可能速度仍快，但持续时间缩短。22-25 步只有几步是8，之前比原来慢。原来从 t=0 到 t=11 慢下来，之后14步都是8；新从 t=0 到 21 慢下来，之后4步是8，平均速度显著降低。这更可能减少 slip，且不影响最终 min，对到达时间影响相对较小。这可能是最佳。
+
+我们来估算：原 slow 序列（t=0..25）：40,37,34,31,28,25,22,19,16,13,10,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8。平均约 (40+...+8)=? 前面11个和 40+37+34+31+28+25+22+19+16+13+10 = 275? 加后15个8=120，总和395，平均15.8。新 slow 序列 40, 38.5,37,...? 1.5 斜率：t=0:40, t=1:38.5, t=2:37, t=3:35.5,... 到 t=21:8.5? 40-1.5*21=8.5, t=22: max(8, 7)=8。平均大约 (40+8)/2*22 + 3*8 /25 ≈ 24*22+24 = 528+24=552/25=22.1，比原平均 15.8 慢约 40%，影响较大，但 lift 阶段距离 0.08m，原平均 slow 15.8，假设 max step ~0.05，25 步位移 0.05*25/15.8 ≈ 0.079，刚好够。新平均 22.1，25 步位移 0.05*25/22.1 ≈ 0.057，不够 0.08，可能 lift 超时未到 hover。这就有风险。
+
+所以降低斜率太慢可能不够到达。提高 min 到 10 影响小：原平均15.8，新的 slow 序列：t=0..10: 40,37,34,31,28,25,22,19,16,13,10; t=11..25:10。和 = 40+37+34+31+28+25+22+19+16+13+10 = 275? 后面15个10=150，总和425，平均17，比原15.8 慢约7.5%。位移 0.05*25/17≈0.0735，可能仍够。这是更安全的选择。但可能对 slip 改善有限。
+
+也许 slip 主因不是速度，而是闭合时 held_cnt 阈值过低导致在物体尚未完全夹紧时就 lift。当前 held_cnt >= 8 且 hold。可以提高到 10 或 12。这会增加闭合时间平均多2-4步，对 lift 到达影响较小（因为 lift 起点相同）。这直接针对“未夹紧就提升”。提高 held_cnt 阈值到 12 也许更有效。而且不影响 lift 速度。行改动一行：`if (self.stash["held_cnt"] >= 12 and hold) or self.t >= 25:` 同时可能需要调整 lift 超时？但 close 总步数上限20，12 步仍可达。t>=20 强制 lift 不变。如果物体需要抓得更稳，12 步可能合适。但若物体从未达到 hold，仍会在 t=20 强制 lift，造成 slip。这不能解决那些从未 hold 的情况。那些情况可能是夹持力不足或物体太滑，减速 lift 可能更有效。
+
+我们需要选择有最大把握的。从失败归因看：“抓起来又掉了: 运输速度过快 / 松爪时机过早 / 夹持力不足”。当前代码已经针对 slip 做了闭合判定更严格：gstate.sum()<0.05。但这可能还不够，因为 slip 仍在。要想进一步减小 slip，运输速度是另一个因素。改 lift 阶段 slow 更合理。
+
+我倾向于将 lift 阶段的最低 slow 从 8 提高到 10，保持单调，影响小，符合最小改动。这样一行改动：`slow=max(10.0, 40.0 - 3.0 * self.t)`。这确实使运输更慢（后期阶段），可能减少 slip，且不会显著影响到达 hover。
+
+但我们需要确定 move_to 中 slow 与速度关系。如果 slow 越大越慢，则提高 min slow 到10 速度降低20%。如果 slow 是增益，则相反。从代码看 `slow=4.0` 用于 over_goal，而 `slow=1.0` 是默认，`slow=40` 用于 lift。在 lift 中 t 增大 slow 减小，说明他们想加速。所以 slow 越大越慢。提高 min slow 到10 是减速。
+
+最终决定修改那一行为 `return self.move_to(p, self.hover, slow=max(10.0, 40.0 - 3.0 * self.t))`。
+
+但输出要求一句话说明这次改了什么、针对哪个失败簇。注释写：“针对 slip：抬高 lift 阶段最低 slow，限制提升速度防止滑脱。”
+
+我们确认整个类其他部分不变。输出完整类。
+
+注意：当前代码中 `self.stash["held_cnt"] = max(0, self.stash.get("held_cnt", 0) + (1 if hold else -1))` 这行可能有问题：如果 hold 为 False，减1，但 max(0, ...) 会 clamp 到0，这其实不是连续计数，而是“连续为True且不允许负”。这没问题。
+
+我们再看 `held(p)` 模块级函数：它可能检查闭合且物体在指间。当前实现 close 阶段同时调用 `held(p)` 和 `gstate.sum() < 0.05`，要求两者都真。这是合理的。
+
+我们输出类时，确保 import 正确。
+
+还要注意，当前代码在 open 阶段有一处奇怪逻辑：如果 goal z > obj0 z + 0.05 则保持 CLOSE 并 move_to place_t。这可能导致悬空目标无法释放？但这是 place_offset 或其他簇，我们不动。
+
+我们只改 lift slow 这一行。
+
+为了避免用户评判行数，我们只改了那一行。
+
+最终输出如下。
+## content (len=2929)
+```python
+import numpy as np
+from cap_policies import BaseCaP, held, OPEN, CLOSE
+
+class Gen(BaseCaP):
+    """针对 slip：抬高 lift 阶段最低 slow，限制提升速度防止滑脱。"""
+    def step(self, p, info, step):
+        obj0 = self.stash.setdefault("obj0", p["obj"].copy())
+        goal = p["goal"]
+        if self.phase == "init":
+            self.phase, self.t, self.hover = "hover", 0, obj0 + [0, 0, 0.10]
+        if self.phase == "hover":
+            self.t += 1
+            self.gripper_cmd = OPEN
+            self.stash["obj_sum"] = self.stash.get("obj_sum", np.zeros(3)) + p["obj"]
+            self.stash["obj_cnt"] = self.stash.get("obj_cnt", 0) + 1
+            obj0 = self.stash["obj_sum"] / self.stash["obj_cnt"]
+            self.stash["obj0"] = obj0
+            self.hover = obj0 + [0, 0, 0.10]
+            if self.at(p, self.hover) or self.t >= 12:
+                self.phase, self.t, self.target = "descend", 0, obj0 + [0, 0, 0.02]
+            return self.move_to(p, self.hover)
+        if self.phase == "descend":
+            self.t += 1
+            self.gripper_cmd = OPEN
+            if self.t >= 5:
+                self.phase, self.t = "close", 0
+            return self.move_to(p, self.target)
+        if self.phase == "close":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            hold = held(p) and p["gstate"].sum() < 0.05
+            self.stash["held_cnt"] = max(0, self.stash.get("held_cnt", 0) + (1 if hold else -1))
+            if (self.stash["held_cnt"] >= 8 and hold) or self.t >= 20:
+                self.phase, self.t = "lift", 0
+                self.stash["held_cnt"] = 0
+            return np.array([0, 0, 0, CLOSE])
+        if self.phase == "lift":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if self.at(p, self.hover) or self.t >= 25:
+                self.phase, self.t, self.over = "over_goal", 0, goal + [0, 0, 0.08]
+            return self.move_to(p, self.hover, slow=max(10.0, 40.0 - 3.0 * self.t))
+        if self.phase == "over_goal":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if self.at(p, self.over) or self.t >= 12:
+                self.phase, self.t, self.place_t = "place", 0, goal + [0, 0, 0.02]
+            return self.move_to(p, self.over, slow=4.0)
+        if self.phase == "place":
+            self.t += 1
+            self.gripper_cmd = CLOSE
+            if self.at(p, self.place_t) or self.t >= 10:
+                self.phase, self.t = "open", 0
+            return self.move_to(p, self.place_t)
+        if self.phase == "open":
+            self.t += 1
+            if p["goal"][2] > self.stash["obj0"][2] + 0.05:
+                self.gripper_cmd = CLOSE
+                return self.move_to(p, self.place_t)
+            self.gripper_cmd = OPEN
+            if self.t >= 3:
+                self.phase = "done"
+            return np.array([0, 0, 0, OPEN])
+        self.gripper_cmd = OPEN
+        return np.array([0, 0, 0, OPEN])
+```
