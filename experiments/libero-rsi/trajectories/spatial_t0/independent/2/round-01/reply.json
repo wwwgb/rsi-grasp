@@ -1,0 +1,30 @@
+{
+  "response": {
+    "id": "c802e644-dabf-4c68-8912-72768bc72790",
+    "object": "chat.completion",
+    "created": 1795450600,
+    "model": "deepseek-flash",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "{\"parameter\": \"grip_height\", \"value\": 0.940, \"rationale\": \"Grasp slips occur with only 2.8 mm bowl lift and 18 mm finger separation after 8 close steps, indicating the fingers are closing too high on the bowl rim and failing to get a secure grip below the lip. Lowering grip_height from 0.954 to 0.940 (within allowed 0.93-0.975) moves the fingertips deeper onto the bowl side, improving contact and reducing slip on this rim-grasp task.\"}"
+        },
+        "logprobs": null,
+        "finish_reason": "stop"
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 493,
+      "completion_tokens": 118,
+      "total_tokens": 611,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "prompt_cache_hit_tokens": 0,
+      "prompt_cache_miss_tokens": 493
+    },
+    "system_fingerprint": "bc19ba97cbe016479903222bb1578db6"
+  }
+}

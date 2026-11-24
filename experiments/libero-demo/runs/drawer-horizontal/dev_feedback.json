@@ -1,0 +1,8 @@
+{
+  "policy_id": "drawer_horizontal",
+  "split": "dev",
+  "backend": "libero",
+  "episodes": 3,
+  "standard_successes": 3,
+  "outcomes": []
+}

@@ -1,0 +1,26 @@
+{
+  "round": 2,
+  "accepted": false,
+  "model": "deepseek-flash",
+  "usage": {
+    "prompt_tokens": 491,
+    "completion_tokens": 154,
+    "total_tokens": 645,
+    "prompt_tokens_details": {
+      "cached_tokens": 256
+    },
+    "prompt_cache_hit_tokens": 256,
+    "prompt_cache_miss_tokens": 235
+  },
+  "params": {
+    "handle_y": -0.133,
+    "approach_clearance": 0.115,
+    "tilt_degrees": -52.0,
+    "handle_z": 1.015,
+    "pull_yaw": 0,
+    "pull": 0.165
+  },
+  "reason": "C4 rejected",
+  "result": "trajectories/goal_t0/independent/1/round-02/attempt-001/result",
+  "standard_successes": 0
+}

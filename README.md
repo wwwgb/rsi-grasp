@@ -29,10 +29,31 @@ python3 reeval.py --policy code/outbox/v2_c4_r01.py --split A
 
 严格门控组的提升来自首轮。此后 19 次拒绝中，18 次的补丁没有改变练习卷上任何回合的成败。每组仅有一次运行，结果反映这三条实验轨迹。表中有害补丁数按预注册的整数口径重算，历史归档仍可离线核对。详见 [统计更正](docs/RESULTS_ERRATUM.md)。
 
+## v3 Flash 正式对照
+
+新密封考卷的 CaPV0 基线为 34%。独立采样两次均为 56%，C4 迭代两次为 92% 和 98%。每条轨迹使用 20 次 Flash 请求。两组平均考卷成功率相差 39 个百分点，每组有两次重复。
+
+```bash
+python3 code/report_v3.py experiments/v3-flash
+```
+
+- [正式结果与预算](docs/RESULTS_v3.md) · [轨迹和冻结策略](experiments/v3-flash/) · [练习卷松爪诊断](docs/V3_DEV_CASES.md)
+
+## LIBERO 多任务扩展
+
+RSI Grasp 可以接入 LIBERO-RSI Bench 的四个机械臂任务，在相同回合上配对比较策略，导出按任务归纳的开发集失败反馈，并按四类扰动汇总域外测试结果。策略可以通过本地 Python 类或 HTTP 接入。四任务 mock 和两种接入方式已通过验证。真实仿真的碗放盘对照和抽屉展示见 [LIBERO 展示实验](experiments/libero-demo/README.md)。环境配置与接口见 [LIBERO 扩展指南](docs/LIBERO_EXTENSION.md)。
+
+碗放盘和开中间抽屉已完成同预算对照及域内留出测试。C4 相对独立采样的平均留出成功率在碗放盘低 4 个百分点、在开抽屉高 36 个百分点。见 [双任务正式实验](experiments/libero-rsi/README.md)和 [实现方案](docs/LIBERO_RSI_PLAN.md)。
+
 ## 项目材料
 
+- [课程交付清单](docs/DELIVERABLES.md)
+- [期末报告 PDF](output/pdf/rsi-final-report.pdf) · [A2 海报 PDF](output/pdf/rsi-poster.pdf)
+- [可编辑 LaTeX 报告](docs/latex/rsi-final-report.tex) · [可编辑 LaTeX 海报](docs/latex/rsi-poster.tex)
+- [产物总清单与用途](docs/ARTIFACTS.md)
 - [v2 实验结果](docs/RESULTS_v2.md)与[预注册](docs/PREREGISTRATION_v2.md)
 - [双语提案](docs/PROPOSAL_bilingual.pdf)与[媒体索引](docs/MEDIA.md)
 - [下一阶段计划](docs/PROJECT_PLAN.md)
+- [v3 冻结协议与执行入口](docs/PREREGISTRATION_v3.md) · [课程提案](docs/COURSE_PROPOSAL_v3.md) · [报告草稿](docs/COURSE_REPORT_DRAFT.md)
 - [代码和轨迹](code/) · [图表](figures/) · [仿真录像](media/)
 - [课程指南](https://nlp-course-cuhksz.github.io/final-project.html)

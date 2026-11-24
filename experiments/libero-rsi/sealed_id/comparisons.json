@@ -1,0 +1,1410 @@
+{
+  "spatial_t0": {
+    "baseline": {
+      "benchmark_revision": "b452ab36fb758ddd4f8374e563e69dbdafe6c83c",
+      "settings": {
+        "split": "sealed_id",
+        "env_backend": "libero",
+        "perception_mode": "rgbd_projection",
+        "noise_sigma_mm": 10.0,
+        "sealed_sha256": "792b1a0dee9acd25d33a27d4ac9d10a53b8b7faa50dd3772cb1d5be591bdec9a"
+      },
+      "complete_split": false,
+      "complete_scope": true,
+      "task_scope": "spatial_t0",
+      "verified_protocol": true,
+      "descriptive_methods": false,
+      "incumbent": {
+        "policy_id": "spatial_baseline",
+        "family": "rsi",
+        "control_mode": "osc_delta_eef",
+        "cost_ledger": {
+          "demo_count": 0,
+          "online_episodes": 25,
+          "online_env_steps": 5523,
+          "gpu_hours": 0.0,
+          "llm_unique_calls": 0,
+          "llm_total_calls": 0,
+          "prompt_tokens": 0,
+          "completion_tokens": 0,
+          "reasoning_tokens": 0,
+          "eval_wall_sec": 274.605,
+          "total_tokens": 0
+        }
+      },
+      "candidate": {
+        "policy_id": "spatial_baseline",
+        "family": "rsi",
+        "control_mode": "osc_delta_eef",
+        "cost_ledger": {
+          "demo_count": 0,
+          "online_episodes": 25,
+          "online_env_steps": 5523,
+          "gpu_hours": 0.0,
+          "llm_unique_calls": 0,
+          "llm_total_calls": 0,
+          "prompt_tokens": 0,
+          "completion_tokens": 0,
+          "reasoning_tokens": 0,
+          "eval_wall_sec": 274.605,
+          "total_tokens": 0
+        }
+      },
+      "overall": {
+        "success_1_0x": {
+          "episodes": 25,
+          "incumbent_successes": 16,
+          "candidate_successes": 16,
+          "improved": 0,
+          "regressed": 0,
+          "improved_episode_ids": [],
+          "regressed_episode_ids": []
+        },
+        "success_1_5x": {
+          "episodes": 25,
+          "incumbent_successes": 16,
+          "candidate_successes": 16,
+          "improved": 0,
+          "regressed": 0,
+          "improved_episode_ids": [],
+          "regressed_episode_ids": []
+        }
+      },
+      "per_task": {
+        "spatial_t0": {
+          "success_1_0x": {
+            "episodes": 25,
+            "incumbent_successes": 16,
+            "candidate_successes": 16,
+            "improved": 0,
+            "regressed": 0,
+            "improved_episode_ids": [],
+            "regressed_episode_ids": []
+          },
+          "success_1_5x": {
+            "episodes": 25,
+            "incumbent_successes": 16,
+            "candidate_successes": 16,
+            "improved": 0,
+            "regressed": 0,
+            "improved_episode_ids": [],
+            "regressed_episode_ids": []
+          }
+        }
+      },
+      "per_ood_axis": {},
+      "failure_clusters": {
+        "incumbent": {
+          "grasp_slip": 6,
+          "place_or_articulate_fail": 3
+        },
+        "candidate": {
+          "grasp_slip": 6,
+          "place_or_articulate_fail": 3
+        }
+      },
+      "c4_gate": null
+    },
+    "independent-1": {
+      "benchmark_revision": "b452ab36fb758ddd4f8374e563e69dbdafe6c83c",
+      "settings": {
+        "split": "sealed_id",
+        "env_backend": "libero",
+        "perception_mode": "rgbd_projection",
+        "noise_sigma_mm": 10.0,
+        "sealed_sha256": "792b1a0dee9acd25d33a27d4ac9d10a53b8b7faa50dd3772cb1d5be591bdec9a"
+      },
+      "complete_split": false,
+      "complete_scope": true,
+      "task_scope": "spatial_t0",
+      "verified_protocol": true,
+      "descriptive_methods": false,
+      "incumbent": {
+        "policy_id": "spatial_baseline",
+        "family": "rsi",
+        "control_mode": "osc_delta_eef",
+        "cost_ledger": {
+          "demo_count": 0,
+          "online_episodes": 25,
+          "online_env_steps": 5523,
+          "gpu_hours": 0.0,
+          "llm_unique_calls": 0,
+          "llm_total_calls": 0,
+          "prompt_tokens": 0,
+          "completion_tokens": 0,
+          "reasoning_tokens": 0,
+          "eval_wall_sec": 274.605,
+          "total_tokens": 0
+        }
+      },
+      "candidate": {
+        "policy_id": "spatial_independent-1",
+        "family": "rsi",
+        "control_mode": "osc_delta_eef",
+        "cost_ledger": {
+          "demo_count": 0,
+          "online_episodes": 25,
+          "online_env_steps": 2305,
+          "gpu_hours": 0.0,
+          "llm_unique_calls": 0,
+          "llm_total_calls": 0,
+          "prompt_tokens": 0,
+          "completion_tokens": 0,
+          "reasoning_tokens": 0,
+          "eval_wall_sec": 200.768,
+          "total_tokens": 0
+        }
+      },
+      "overall": {
+        "success_1_0x": {
+          "episodes": 25,
+          "incumbent_successes": 16,
+          "candidate_successes": 25,
+          "improved": 9,
+          "regressed": 0,
+          "improved_episode_ids": [
+            "sid_000",
+            "sid_002",
+            "sid_003",
+            "sid_005",
+            "sid_010",
+            "sid_016",
+            "sid_019",
+            "sid_022",
+            "sid_023"
+          ],
+          "regressed_episode_ids": []
+        },
+        "success_1_5x": {
+          "episodes": 25,
+          "incumbent_successes": 16,
+          "candidate_successes": 25,
+          "improved": 9,
+          "regressed": 0,
+          "improved_episode_ids": [
+            "sid_000",
+            "sid_002",
+            "sid_003",
+            "sid_005",
+            "sid_010",
+            "sid_016",
+            "sid_019",
+            "sid_022",
+            "sid_023"
+          ],
+          "regressed_episode_ids": []
+        }
+      },
+      "per_task": {
+        "spatial_t0": {
+          "success_1_0x": {
+            "episodes": 25,
+            "incumbent_successes": 16,
+            "candidate_successes": 25,
+            "improved": 9,
+            "regressed": 0,
+            "improved_episode_ids": [
+              "sid_000",
+              "sid_002",
+              "sid_003",
+              "sid_005",
+              "sid_010",
+              "sid_016",
+              "sid_019",
+              "sid_022",
+              "sid_023"
+            ],
+            "regressed_episode_ids": []
+          },
+          "success_1_5x": {
+            "episodes": 25,
+            "incumbent_successes": 16,
+            "candidate_successes": 25,
+            "improved": 9,
+            "regressed": 0,
+            "improved_episode_ids": [
+              "sid_000",
+              "sid_002",
+              "sid_003",
+              "sid_005",
+              "sid_010",
+              "sid_016",
+              "sid_019",
+              "sid_022",
+              "sid_023"
+            ],
+            "regressed_episode_ids": []
+          }
+        }
+      },
+      "per_ood_axis": {},
+      "failure_clusters": {
+        "incumbent": {
+          "grasp_slip": 6,
+          "place_or_articulate_fail": 3
+        },
+        "candidate": {}
+      },
+      "c4_gate": null
+    },
+    "independent-2": {
+      "benchmark_revision": "b452ab36fb758ddd4f8374e563e69dbdafe6c83c",
+      "settings": {
+        "split": "sealed_id",
+        "env_backend": "libero",
+        "perception_mode": "rgbd_projection",
+        "noise_sigma_mm": 10.0,
+        "sealed_sha256": "792b1a0dee9acd25d33a27d4ac9d10a53b8b7faa50dd3772cb1d5be591bdec9a"
+      },
+      "complete_split": false,
+      "complete_scope": true,
+      "task_scope": "spatial_t0",
+      "verified_protocol": true,
+      "descriptive_methods": false,
+      "incumbent": {
+        "policy_id": "spatial_baseline",
+        "family": "rsi",
+        "control_mode": "osc_delta_eef",
+        "cost_ledger": {
+          "demo_count": 0,
+          "online_episodes": 25,
+          "online_env_steps": 5523,
+          "gpu_hours": 0.0,
+          "llm_unique_calls": 0,
+          "llm_total_calls": 0,
+          "prompt_tokens": 0,
+          "completion_tokens": 0,
+          "reasoning_tokens": 0,
+          "eval_wall_sec": 274.605,
+          "total_tokens": 0
+        }
+      },
+      "candidate": {
+        "policy_id": "spatial_independent-2",
+        "family": "rsi",
+        "control_mode": "osc_delta_eef",
+        "cost_ledger": {
+          "demo_count": 0,
+          "online_episodes": 25,
+          "online_env_steps": 2305,
+          "gpu_hours": 0.0,
+          "llm_unique_calls": 0,
+          "llm_total_calls": 0,
+          "prompt_tokens": 0,
+          "completion_tokens": 0,
+          "reasoning_tokens": 0,
+          "eval_wall_sec": 200.876,
+          "total_tokens": 0
+        }
+      },
+      "overall": {
+        "success_1_0x": {
+          "episodes": 25,
+          "incumbent_successes": 16,
+          "candidate_successes": 25,
+          "improved": 9,
+          "regressed": 0,
+          "improved_episode_ids": [
+            "sid_000",
+            "sid_002",
+            "sid_003",
+            "sid_005",
+            "sid_010",
+            "sid_016",
+            "sid_019",
+            "sid_022",
+            "sid_023"
+          ],
+          "regressed_episode_ids": []
+        },
+        "success_1_5x": {
+          "episodes": 25,
+          "incumbent_successes": 16,
+          "candidate_successes": 25,
+          "improved": 9,
+          "regressed": 0,
+          "improved_episode_ids": [
+            "sid_000",
+            "sid_002",
+            "sid_003",
+            "sid_005",
+            "sid_010",
+            "sid_016",
+            "sid_019",
+            "sid_022",
+            "sid_023"
+          ],
+          "regressed_episode_ids": []
+        }
+      },
+      "per_task": {
+        "spatial_t0": {
+          "success_1_0x": {
+            "episodes": 25,
+            "incumbent_successes": 16,
+            "candidate_successes": 25,
+            "improved": 9,
+            "regressed": 0,
+            "improved_episode_ids": [
+              "sid_000",
+              "sid_002",
+              "sid_003",
+              "sid_005",
+              "sid_010",
+              "sid_016",
+              "sid_019",
+              "sid_022",
+              "sid_023"
+            ],
+            "regressed_episode_ids": []
+          },
+          "success_1_5x": {
+            "episodes": 25,
+            "incumbent_successes": 16,
+            "candidate_successes": 25,
+            "improved": 9,
+            "regressed": 0,
+            "improved_episode_ids": [
+              "sid_000",
+              "sid_002",
+              "sid_003",
+              "sid_005",
+              "sid_010",
+              "sid_016",
+              "sid_019",
+              "sid_022",
+              "sid_023"
+            ],
+            "regressed_episode_ids": []
+          }
+        }
+      },
+      "per_ood_axis": {},
+      "failure_clusters": {
+        "incumbent": {
+          "grasp_slip": 6,
+          "place_or_articulate_fail": 3
+        },
+        "candidate": {}
+      },
+      "c4_gate": null
+    },
+    "c4-1": {
+      "benchmark_revision": "b452ab36fb758ddd4f8374e563e69dbdafe6c83c",
+      "settings": {
+        "split": "sealed_id",
+        "env_backend": "libero",
+        "perception_mode": "rgbd_projection",
+        "noise_sigma_mm": 10.0,
+        "sealed_sha256": "792b1a0dee9acd25d33a27d4ac9d10a53b8b7faa50dd3772cb1d5be591bdec9a"
+      },
+      "complete_split": false,
+      "complete_scope": true,
+      "task_scope": "spatial_t0",
+      "verified_protocol": true,
+      "descriptive_methods": false,
+      "incumbent": {
+        "policy_id": "spatial_baseline",
+        "family": "rsi",
+        "control_mode": "osc_delta_eef",
+        "cost_ledger": {
+          "demo_count": 0,
+          "online_episodes": 25,
+          "online_env_steps": 5523,
+          "gpu_hours": 0.0,
+          "llm_unique_calls": 0,
+          "llm_total_calls": 0,
+          "prompt_tokens": 0,
+          "completion_tokens": 0,
+          "reasoning_tokens": 0,
+          "eval_wall_sec": 274.605,
+          "total_tokens": 0
+        }
+      },
+      "candidate": {
+        "policy_id": "spatial_c4-1",
+        "family": "rsi",
+        "control_mode": "osc_delta_eef",
+        "cost_ledger": {
+          "demo_count": 0,
+          "online_episodes": 25,
+          "online_env_steps": 2998,
+          "gpu_hours": 0.0,
+          "llm_unique_calls": 0,
+          "llm_total_calls": 0,
+          "prompt_tokens": 0,
+          "completion_tokens": 0,
+          "reasoning_tokens": 0,
+          "eval_wall_sec": 216.267,
+          "total_tokens": 0
+        }
+      },
+      "overall": {
+        "success_1_0x": {
+          "episodes": 25,
+          "incumbent_successes": 16,
+          "candidate_successes": 23,
+          "improved": 7,
+          "regressed": 0,
+          "improved_episode_ids": [
+            "sid_000",
+            "sid_003",
+            "sid_005",
+            "sid_010",
+            "sid_019",
+            "sid_022",
+            "sid_023"
+          ],
+          "regressed_episode_ids": []
+        },
+        "success_1_5x": {
+          "episodes": 25,
+          "incumbent_successes": 16,
+          "candidate_successes": 23,
+          "improved": 7,
+          "regressed": 0,
+          "improved_episode_ids": [
+            "sid_000",
+            "sid_003",
+            "sid_005",
+            "sid_010",
+            "sid_019",
+            "sid_022",
+            "sid_023"
+          ],
+          "regressed_episode_ids": []
+        }
+      },
+      "per_task": {
+        "spatial_t0": {
+          "success_1_0x": {
+            "episodes": 25,
+            "incumbent_successes": 16,
+            "candidate_successes": 23,
+            "improved": 7,
+            "regressed": 0,
+            "improved_episode_ids": [
+              "sid_000",
+              "sid_003",
+              "sid_005",
+              "sid_010",
+              "sid_019",
+              "sid_022",
+              "sid_023"
+            ],
+            "regressed_episode_ids": []
+          },
+          "success_1_5x": {
+            "episodes": 25,
+            "incumbent_successes": 16,
+            "candidate_successes": 23,
+            "improved": 7,
+            "regressed": 0,
+            "improved_episode_ids": [
+              "sid_000",
+              "sid_003",
+              "sid_005",
+              "sid_010",
+              "sid_019",
+              "sid_022",
+              "sid_023"
+            ],
+            "regressed_episode_ids": []
+          }
+        }
+      },
+      "per_ood_axis": {},
+      "failure_clusters": {
+        "incumbent": {
+          "grasp_slip": 6,
+          "place_or_articulate_fail": 3
+        },
+        "candidate": {
+          "place_or_articulate_fail": 2
+        }
+      },
+      "c4_gate": null
+    },
+    "c4-2": {
+      "benchmark_revision": "b452ab36fb758ddd4f8374e563e69dbdafe6c83c",
+      "settings": {
+        "split": "sealed_id",
+        "env_backend": "libero",
+        "perception_mode": "rgbd_projection",
+        "noise_sigma_mm": 10.0,
+        "sealed_sha256": "792b1a0dee9acd25d33a27d4ac9d10a53b8b7faa50dd3772cb1d5be591bdec9a"
+      },
+      "complete_split": false,
+      "complete_scope": true,
+      "task_scope": "spatial_t0",
+      "verified_protocol": true,
+      "descriptive_methods": false,
+      "incumbent": {
+        "policy_id": "spatial_baseline",
+        "family": "rsi",
+        "control_mode": "osc_delta_eef",
+        "cost_ledger": {
+          "demo_count": 0,
+          "online_episodes": 25,
+          "online_env_steps": 5523,
+          "gpu_hours": 0.0,
+          "llm_unique_calls": 0,
+          "llm_total_calls": 0,
+          "prompt_tokens": 0,
+          "completion_tokens": 0,
+          "reasoning_tokens": 0,
+          "eval_wall_sec": 274.605,
+          "total_tokens": 0
+        }
+      },
+      "candidate": {
+        "policy_id": "spatial_c4-2",
+        "family": "rsi",
+        "control_mode": "osc_delta_eef",
+        "cost_ledger": {
+          "demo_count": 0,
+          "online_episodes": 25,
+          "online_env_steps": 2275,
+          "gpu_hours": 0.0,
+          "llm_unique_calls": 0,
+          "llm_total_calls": 0,
+          "prompt_tokens": 0,
+          "completion_tokens": 0,
+          "reasoning_tokens": 0,
+          "eval_wall_sec": 200.13,
+          "total_tokens": 0
+        }
+      },
+      "overall": {
+        "success_1_0x": {
+          "episodes": 25,
+          "incumbent_successes": 16,
+          "candidate_successes": 25,
+          "improved": 9,
+          "regressed": 0,
+          "improved_episode_ids": [
+            "sid_000",
+            "sid_002",
+            "sid_003",
+            "sid_005",
+            "sid_010",
+            "sid_016",
+            "sid_019",
+            "sid_022",
+            "sid_023"
+          ],
+          "regressed_episode_ids": []
+        },
+        "success_1_5x": {
+          "episodes": 25,
+          "incumbent_successes": 16,
+          "candidate_successes": 25,
+          "improved": 9,
+          "regressed": 0,
+          "improved_episode_ids": [
+            "sid_000",
+            "sid_002",
+            "sid_003",
+            "sid_005",
+            "sid_010",
+            "sid_016",
+            "sid_019",
+            "sid_022",
+            "sid_023"
+          ],
+          "regressed_episode_ids": []
+        }
+      },
+      "per_task": {
+        "spatial_t0": {
+          "success_1_0x": {
+            "episodes": 25,
+            "incumbent_successes": 16,
+            "candidate_successes": 25,
+            "improved": 9,
+            "regressed": 0,
+            "improved_episode_ids": [
+              "sid_000",
+              "sid_002",
+              "sid_003",
+              "sid_005",
+              "sid_010",
+              "sid_016",
+              "sid_019",
+              "sid_022",
+              "sid_023"
+            ],
+            "regressed_episode_ids": []
+          },
+          "success_1_5x": {
+            "episodes": 25,
+            "incumbent_successes": 16,
+            "candidate_successes": 25,
+            "improved": 9,
+            "regressed": 0,
+            "improved_episode_ids": [
+              "sid_000",
+              "sid_002",
+              "sid_003",
+              "sid_005",
+              "sid_010",
+              "sid_016",
+              "sid_019",
+              "sid_022",
+              "sid_023"
+            ],
+            "regressed_episode_ids": []
+          }
+        }
+      },
+      "per_ood_axis": {},
+      "failure_clusters": {
+        "incumbent": {
+          "grasp_slip": 6,
+          "place_or_articulate_fail": 3
+        },
+        "candidate": {}
+      },
+      "c4_gate": null
+    }
+  },
+  "goal_t0": {
+    "baseline": {
+      "benchmark_revision": "b452ab36fb758ddd4f8374e563e69dbdafe6c83c",
+      "settings": {
+        "split": "sealed_id",
+        "env_backend": "libero",
+        "perception_mode": "rgbd_projection",
+        "noise_sigma_mm": 10.0,
+        "sealed_sha256": "792b1a0dee9acd25d33a27d4ac9d10a53b8b7faa50dd3772cb1d5be591bdec9a"
+      },
+      "complete_split": false,
+      "complete_scope": true,
+      "task_scope": "goal_t0",
+      "verified_protocol": true,
+      "descriptive_methods": false,
+      "incumbent": {
+        "policy_id": "drawer_baseline",
+        "family": "agentic",
+        "control_mode": "osc_delta_eef",
+        "cost_ledger": {
+          "demo_count": 0,
+          "online_episodes": 25,
+          "online_env_steps": 9164,
+          "gpu_hours": 0.0,
+          "llm_unique_calls": 0,
+          "llm_total_calls": 0,
+          "prompt_tokens": 0,
+          "completion_tokens": 0,
+          "reasoning_tokens": 0,
+          "eval_wall_sec": 264.252,
+          "total_tokens": 0
+        }
+      },
+      "candidate": {
+        "policy_id": "drawer_baseline",
+        "family": "agentic",
+        "control_mode": "osc_delta_eef",
+        "cost_ledger": {
+          "demo_count": 0,
+          "online_episodes": 25,
+          "online_env_steps": 9164,
+          "gpu_hours": 0.0,
+          "llm_unique_calls": 0,
+          "llm_total_calls": 0,
+          "prompt_tokens": 0,
+          "completion_tokens": 0,
+          "reasoning_tokens": 0,
+          "eval_wall_sec": 264.252,
+          "total_tokens": 0
+        }
+      },
+      "overall": {
+        "success_1_0x": {
+          "episodes": 25,
+          "incumbent_successes": 7,
+          "candidate_successes": 7,
+          "improved": 0,
+          "regressed": 0,
+          "improved_episode_ids": [],
+          "regressed_episode_ids": []
+        },
+        "success_1_5x": {
+          "episodes": 25,
+          "incumbent_successes": 7,
+          "candidate_successes": 7,
+          "improved": 0,
+          "regressed": 0,
+          "improved_episode_ids": [],
+          "regressed_episode_ids": []
+        }
+      },
+      "per_task": {
+        "goal_t0": {
+          "success_1_0x": {
+            "episodes": 25,
+            "incumbent_successes": 7,
+            "candidate_successes": 7,
+            "improved": 0,
+            "regressed": 0,
+            "improved_episode_ids": [],
+            "regressed_episode_ids": []
+          },
+          "success_1_5x": {
+            "episodes": 25,
+            "incumbent_successes": 7,
+            "candidate_successes": 7,
+            "improved": 0,
+            "regressed": 0,
+            "improved_episode_ids": [],
+            "regressed_episode_ids": []
+          }
+        }
+      },
+      "per_ood_axis": {},
+      "failure_clusters": {
+        "incumbent": {
+          "grasp_slip": 18
+        },
+        "candidate": {
+          "grasp_slip": 18
+        }
+      },
+      "c4_gate": null
+    },
+    "independent-1": {
+      "benchmark_revision": "b452ab36fb758ddd4f8374e563e69dbdafe6c83c",
+      "settings": {
+        "split": "sealed_id",
+        "env_backend": "libero",
+        "perception_mode": "rgbd_projection",
+        "noise_sigma_mm": 10.0,
+        "sealed_sha256": "792b1a0dee9acd25d33a27d4ac9d10a53b8b7faa50dd3772cb1d5be591bdec9a"
+      },
+      "complete_split": false,
+      "complete_scope": true,
+      "task_scope": "goal_t0",
+      "verified_protocol": true,
+      "descriptive_methods": false,
+      "incumbent": {
+        "policy_id": "drawer_baseline",
+        "family": "agentic",
+        "control_mode": "osc_delta_eef",
+        "cost_ledger": {
+          "demo_count": 0,
+          "online_episodes": 25,
+          "online_env_steps": 9164,
+          "gpu_hours": 0.0,
+          "llm_unique_calls": 0,
+          "llm_total_calls": 0,
+          "prompt_tokens": 0,
+          "completion_tokens": 0,
+          "reasoning_tokens": 0,
+          "eval_wall_sec": 264.252,
+          "total_tokens": 0
+        }
+      },
+      "candidate": {
+        "policy_id": "drawer_independent-1",
+        "family": "agentic",
+        "control_mode": "osc_delta_eef",
+        "cost_ledger": {
+          "demo_count": 0,
+          "online_episodes": 25,
+          "online_env_steps": 9164,
+          "gpu_hours": 0.0,
+          "llm_unique_calls": 0,
+          "llm_total_calls": 0,
+          "prompt_tokens": 0,
+          "completion_tokens": 0,
+          "reasoning_tokens": 0,
+          "eval_wall_sec": 269.626,
+          "total_tokens": 0
+        }
+      },
+      "overall": {
+        "success_1_0x": {
+          "episodes": 25,
+          "incumbent_successes": 7,
+          "candidate_successes": 7,
+          "improved": 0,
+          "regressed": 0,
+          "improved_episode_ids": [],
+          "regressed_episode_ids": []
+        },
+        "success_1_5x": {
+          "episodes": 25,
+          "incumbent_successes": 7,
+          "candidate_successes": 7,
+          "improved": 0,
+          "regressed": 0,
+          "improved_episode_ids": [],
+          "regressed_episode_ids": []
+        }
+      },
+      "per_task": {
+        "goal_t0": {
+          "success_1_0x": {
+            "episodes": 25,
+            "incumbent_successes": 7,
+            "candidate_successes": 7,
+            "improved": 0,
+            "regressed": 0,
+            "improved_episode_ids": [],
+            "regressed_episode_ids": []
+          },
+          "success_1_5x": {
+            "episodes": 25,
+            "incumbent_successes": 7,
+            "candidate_successes": 7,
+            "improved": 0,
+            "regressed": 0,
+            "improved_episode_ids": [],
+            "regressed_episode_ids": []
+          }
+        }
+      },
+      "per_ood_axis": {},
+      "failure_clusters": {
+        "incumbent": {
+          "grasp_slip": 18
+        },
+        "candidate": {
+          "grasp_slip": 18
+        }
+      },
+      "c4_gate": null
+    },
+    "independent-2": {
+      "benchmark_revision": "b452ab36fb758ddd4f8374e563e69dbdafe6c83c",
+      "settings": {
+        "split": "sealed_id",
+        "env_backend": "libero",
+        "perception_mode": "rgbd_projection",
+        "noise_sigma_mm": 10.0,
+        "sealed_sha256": "792b1a0dee9acd25d33a27d4ac9d10a53b8b7faa50dd3772cb1d5be591bdec9a"
+      },
+      "complete_split": false,
+      "complete_scope": true,
+      "task_scope": "goal_t0",
+      "verified_protocol": true,
+      "descriptive_methods": false,
+      "incumbent": {
+        "policy_id": "drawer_baseline",
+        "family": "agentic",
+        "control_mode": "osc_delta_eef",
+        "cost_ledger": {
+          "demo_count": 0,
+          "online_episodes": 25,
+          "online_env_steps": 9164,
+          "gpu_hours": 0.0,
+          "llm_unique_calls": 0,
+          "llm_total_calls": 0,
+          "prompt_tokens": 0,
+          "completion_tokens": 0,
+          "reasoning_tokens": 0,
+          "eval_wall_sec": 264.252,
+          "total_tokens": 0
+        }
+      },
+      "candidate": {
+        "policy_id": "drawer_independent-2",
+        "family": "agentic",
+        "control_mode": "osc_delta_eef",
+        "cost_ledger": {
+          "demo_count": 0,
+          "online_episodes": 25,
+          "online_env_steps": 3571,
+          "gpu_hours": 0.0,
+          "llm_unique_calls": 0,
+          "llm_total_calls": 0,
+          "prompt_tokens": 0,
+          "completion_tokens": 0,
+          "reasoning_tokens": 0,
+          "eval_wall_sec": 175.396,
+          "total_tokens": 0
+        }
+      },
+      "overall": {
+        "success_1_0x": {
+          "episodes": 25,
+          "incumbent_successes": 7,
+          "candidate_successes": 25,
+          "improved": 18,
+          "regressed": 0,
+          "improved_episode_ids": [
+            "sid_050",
+            "sid_054",
+            "sid_055",
+            "sid_056",
+            "sid_057",
+            "sid_058",
+            "sid_059",
+            "sid_061",
+            "sid_062",
+            "sid_064",
+            "sid_065",
+            "sid_066",
+            "sid_068",
+            "sid_069",
+            "sid_070",
+            "sid_071",
+            "sid_072",
+            "sid_074"
+          ],
+          "regressed_episode_ids": []
+        },
+        "success_1_5x": {
+          "episodes": 25,
+          "incumbent_successes": 7,
+          "candidate_successes": 25,
+          "improved": 18,
+          "regressed": 0,
+          "improved_episode_ids": [
+            "sid_050",
+            "sid_054",
+            "sid_055",
+            "sid_056",
+            "sid_057",
+            "sid_058",
+            "sid_059",
+            "sid_061",
+            "sid_062",
+            "sid_064",
+            "sid_065",
+            "sid_066",
+            "sid_068",
+            "sid_069",
+            "sid_070",
+            "sid_071",
+            "sid_072",
+            "sid_074"
+          ],
+          "regressed_episode_ids": []
+        }
+      },
+      "per_task": {
+        "goal_t0": {
+          "success_1_0x": {
+            "episodes": 25,
+            "incumbent_successes": 7,
+            "candidate_successes": 25,
+            "improved": 18,
+            "regressed": 0,
+            "improved_episode_ids": [
+              "sid_050",
+              "sid_054",
+              "sid_055",
+              "sid_056",
+              "sid_057",
+              "sid_058",
+              "sid_059",
+              "sid_061",
+              "sid_062",
+              "sid_064",
+              "sid_065",
+              "sid_066",
+              "sid_068",
+              "sid_069",
+              "sid_070",
+              "sid_071",
+              "sid_072",
+              "sid_074"
+            ],
+            "regressed_episode_ids": []
+          },
+          "success_1_5x": {
+            "episodes": 25,
+            "incumbent_successes": 7,
+            "candidate_successes": 25,
+            "improved": 18,
+            "regressed": 0,
+            "improved_episode_ids": [
+              "sid_050",
+              "sid_054",
+              "sid_055",
+              "sid_056",
+              "sid_057",
+              "sid_058",
+              "sid_059",
+              "sid_061",
+              "sid_062",
+              "sid_064",
+              "sid_065",
+              "sid_066",
+              "sid_068",
+              "sid_069",
+              "sid_070",
+              "sid_071",
+              "sid_072",
+              "sid_074"
+            ],
+            "regressed_episode_ids": []
+          }
+        }
+      },
+      "per_ood_axis": {},
+      "failure_clusters": {
+        "incumbent": {
+          "grasp_slip": 18
+        },
+        "candidate": {}
+      },
+      "c4_gate": null
+    },
+    "c4-1": {
+      "benchmark_revision": "b452ab36fb758ddd4f8374e563e69dbdafe6c83c",
+      "settings": {
+        "split": "sealed_id",
+        "env_backend": "libero",
+        "perception_mode": "rgbd_projection",
+        "noise_sigma_mm": 10.0,
+        "sealed_sha256": "792b1a0dee9acd25d33a27d4ac9d10a53b8b7faa50dd3772cb1d5be591bdec9a"
+      },
+      "complete_split": false,
+      "complete_scope": true,
+      "task_scope": "goal_t0",
+      "verified_protocol": true,
+      "descriptive_methods": false,
+      "incumbent": {
+        "policy_id": "drawer_baseline",
+        "family": "agentic",
+        "control_mode": "osc_delta_eef",
+        "cost_ledger": {
+          "demo_count": 0,
+          "online_episodes": 25,
+          "online_env_steps": 9164,
+          "gpu_hours": 0.0,
+          "llm_unique_calls": 0,
+          "llm_total_calls": 0,
+          "prompt_tokens": 0,
+          "completion_tokens": 0,
+          "reasoning_tokens": 0,
+          "eval_wall_sec": 264.252,
+          "total_tokens": 0
+        }
+      },
+      "candidate": {
+        "policy_id": "drawer_c4-1",
+        "family": "agentic",
+        "control_mode": "osc_delta_eef",
+        "cost_ledger": {
+          "demo_count": 0,
+          "online_episodes": 25,
+          "online_env_steps": 4153,
+          "gpu_hours": 0.0,
+          "llm_unique_calls": 0,
+          "llm_total_calls": 0,
+          "prompt_tokens": 0,
+          "completion_tokens": 0,
+          "reasoning_tokens": 0,
+          "eval_wall_sec": 183.061,
+          "total_tokens": 0
+        }
+      },
+      "overall": {
+        "success_1_0x": {
+          "episodes": 25,
+          "incumbent_successes": 7,
+          "candidate_successes": 25,
+          "improved": 18,
+          "regressed": 0,
+          "improved_episode_ids": [
+            "sid_050",
+            "sid_054",
+            "sid_055",
+            "sid_056",
+            "sid_057",
+            "sid_058",
+            "sid_059",
+            "sid_061",
+            "sid_062",
+            "sid_064",
+            "sid_065",
+            "sid_066",
+            "sid_068",
+            "sid_069",
+            "sid_070",
+            "sid_071",
+            "sid_072",
+            "sid_074"
+          ],
+          "regressed_episode_ids": []
+        },
+        "success_1_5x": {
+          "episodes": 25,
+          "incumbent_successes": 7,
+          "candidate_successes": 25,
+          "improved": 18,
+          "regressed": 0,
+          "improved_episode_ids": [
+            "sid_050",
+            "sid_054",
+            "sid_055",
+            "sid_056",
+            "sid_057",
+            "sid_058",
+            "sid_059",
+            "sid_061",
+            "sid_062",
+            "sid_064",
+            "sid_065",
+            "sid_066",
+            "sid_068",
+            "sid_069",
+            "sid_070",
+            "sid_071",
+            "sid_072",
+            "sid_074"
+          ],
+          "regressed_episode_ids": []
+        }
+      },
+      "per_task": {
+        "goal_t0": {
+          "success_1_0x": {
+            "episodes": 25,
+            "incumbent_successes": 7,
+            "candidate_successes": 25,
+            "improved": 18,
+            "regressed": 0,
+            "improved_episode_ids": [
+              "sid_050",
+              "sid_054",
+              "sid_055",
+              "sid_056",
+              "sid_057",
+              "sid_058",
+              "sid_059",
+              "sid_061",
+              "sid_062",
+              "sid_064",
+              "sid_065",
+              "sid_066",
+              "sid_068",
+              "sid_069",
+              "sid_070",
+              "sid_071",
+              "sid_072",
+              "sid_074"
+            ],
+            "regressed_episode_ids": []
+          },
+          "success_1_5x": {
+            "episodes": 25,
+            "incumbent_successes": 7,
+            "candidate_successes": 25,
+            "improved": 18,
+            "regressed": 0,
+            "improved_episode_ids": [
+              "sid_050",
+              "sid_054",
+              "sid_055",
+              "sid_056",
+              "sid_057",
+              "sid_058",
+              "sid_059",
+              "sid_061",
+              "sid_062",
+              "sid_064",
+              "sid_065",
+              "sid_066",
+              "sid_068",
+              "sid_069",
+              "sid_070",
+              "sid_071",
+              "sid_072",
+              "sid_074"
+            ],
+            "regressed_episode_ids": []
+          }
+        }
+      },
+      "per_ood_axis": {},
+      "failure_clusters": {
+        "incumbent": {
+          "grasp_slip": 18
+        },
+        "candidate": {}
+      },
+      "c4_gate": null
+    },
+    "c4-2": {
+      "benchmark_revision": "b452ab36fb758ddd4f8374e563e69dbdafe6c83c",
+      "settings": {
+        "split": "sealed_id",
+        "env_backend": "libero",
+        "perception_mode": "rgbd_projection",
+        "noise_sigma_mm": 10.0,
+        "sealed_sha256": "792b1a0dee9acd25d33a27d4ac9d10a53b8b7faa50dd3772cb1d5be591bdec9a"
+      },
+      "complete_split": false,
+      "complete_scope": true,
+      "task_scope": "goal_t0",
+      "verified_protocol": true,
+      "descriptive_methods": false,
+      "incumbent": {
+        "policy_id": "drawer_baseline",
+        "family": "agentic",
+        "control_mode": "osc_delta_eef",
+        "cost_ledger": {
+          "demo_count": 0,
+          "online_episodes": 25,
+          "online_env_steps": 9164,
+          "gpu_hours": 0.0,
+          "llm_unique_calls": 0,
+          "llm_total_calls": 0,
+          "prompt_tokens": 0,
+          "completion_tokens": 0,
+          "reasoning_tokens": 0,
+          "eval_wall_sec": 264.252,
+          "total_tokens": 0
+        }
+      },
+      "candidate": {
+        "policy_id": "drawer_c4-2",
+        "family": "agentic",
+        "control_mode": "osc_delta_eef",
+        "cost_ledger": {
+          "demo_count": 0,
+          "online_episodes": 25,
+          "online_env_steps": 4077,
+          "gpu_hours": 0.0,
+          "llm_unique_calls": 0,
+          "llm_total_calls": 0,
+          "prompt_tokens": 0,
+          "completion_tokens": 0,
+          "reasoning_tokens": 0,
+          "eval_wall_sec": 182.811,
+          "total_tokens": 0
+        }
+      },
+      "overall": {
+        "success_1_0x": {
+          "episodes": 25,
+          "incumbent_successes": 7,
+          "candidate_successes": 25,
+          "improved": 18,
+          "regressed": 0,
+          "improved_episode_ids": [
+            "sid_050",
+            "sid_054",
+            "sid_055",
+            "sid_056",
+            "sid_057",
+            "sid_058",
+            "sid_059",
+            "sid_061",
+            "sid_062",
+            "sid_064",
+            "sid_065",
+            "sid_066",
+            "sid_068",
+            "sid_069",
+            "sid_070",
+            "sid_071",
+            "sid_072",
+            "sid_074"
+          ],
+          "regressed_episode_ids": []
+        },
+        "success_1_5x": {
+          "episodes": 25,
+          "incumbent_successes": 7,
+          "candidate_successes": 25,
+          "improved": 18,
+          "regressed": 0,
+          "improved_episode_ids": [
+            "sid_050",
+            "sid_054",
+            "sid_055",
+            "sid_056",
+            "sid_057",
+            "sid_058",
+            "sid_059",
+            "sid_061",
+            "sid_062",
+            "sid_064",
+            "sid_065",
+            "sid_066",
+            "sid_068",
+            "sid_069",
+            "sid_070",
+            "sid_071",
+            "sid_072",
+            "sid_074"
+          ],
+          "regressed_episode_ids": []
+        }
+      },
+      "per_task": {
+        "goal_t0": {
+          "success_1_0x": {
+            "episodes": 25,
+            "incumbent_successes": 7,
+            "candidate_successes": 25,
+            "improved": 18,
+            "regressed": 0,
+            "improved_episode_ids": [
+              "sid_050",
+              "sid_054",
+              "sid_055",
+              "sid_056",
+              "sid_057",
+              "sid_058",
+              "sid_059",
+              "sid_061",
+              "sid_062",
+              "sid_064",
+              "sid_065",
+              "sid_066",
+              "sid_068",
+              "sid_069",
+              "sid_070",
+              "sid_071",
+              "sid_072",
+              "sid_074"
+            ],
+            "regressed_episode_ids": []
+          },
+          "success_1_5x": {
+            "episodes": 25,
+            "incumbent_successes": 7,
+            "candidate_successes": 25,
+            "improved": 18,
+            "regressed": 0,
+            "improved_episode_ids": [
+              "sid_050",
+              "sid_054",
+              "sid_055",
+              "sid_056",
+              "sid_057",
+              "sid_058",
+              "sid_059",
+              "sid_061",
+              "sid_062",
+              "sid_064",
+              "sid_065",
+              "sid_066",
+              "sid_068",
+              "sid_069",
+              "sid_070",
+              "sid_071",
+              "sid_072",
+              "sid_074"
+            ],
+            "regressed_episode_ids": []
+          }
+        }
+      },
+      "per_ood_axis": {},
+      "failure_clusters": {
+        "incumbent": {
+          "grasp_slip": 18
+        },
+        "candidate": {}
+      },
+      "c4_gate": null
+    }
+  }
+}

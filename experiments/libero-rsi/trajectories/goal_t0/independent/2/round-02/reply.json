@@ -1,0 +1,30 @@
+{
+  "response": {
+    "id": "c30e08cd-75d1-43f6-963e-14439b1d9125",
+    "object": "chat.completion",
+    "created": 1795450905,
+    "model": "deepseek-flash",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "{\"parameter\": \"approach_clearance\", \"value\": 0.075, \"rationale\": \"The dominant failure is grasp_slip (13/25): fingers close 18.4mm from the handle and separate to 22.4mm after 8 steps, so the grasp is not seating cleanly. The 0.115m approach_clearance descends the gripper well in front of the cabinet, and the fixed world-X wrist tilt then leaves the fingers offset laterally from the handle centerline at close time, producing only 33.8mm of travel before slip. Reducing approach_clearance to 0.075m brings the fingers closer to/aligned with the handle before the close, improving the closing geometry and reducing slip without touching the tilt, handle_z, or pull distance.\"}"
+        },
+        "logprobs": null,
+        "finish_reason": "stop"
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 491,
+      "completion_tokens": 167,
+      "total_tokens": 658,
+      "prompt_tokens_details": {
+        "cached_tokens": 256
+      },
+      "prompt_cache_hit_tokens": 256,
+      "prompt_cache_miss_tokens": 235
+    },
+    "system_fingerprint": "bc19ba97cbe016479903222bb1578db6"
+  }
+}

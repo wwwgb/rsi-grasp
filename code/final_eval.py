@@ -64,6 +64,8 @@ def main():
     factories = {}
     for p in args.runs:
         run_dir, summary, rows = load_run(p)
+        if summary.get("matched_budget") or summary.get("search") == "independent":
+            ap.error("v3 实验请先锁定最终策略，再通过 experiment_v3.py score 评分")
         base_cls = summary["base"]
         base_hash = make_policy.source_hash(make_policy.base_source(base_cls))
         if base_hash not in factories:

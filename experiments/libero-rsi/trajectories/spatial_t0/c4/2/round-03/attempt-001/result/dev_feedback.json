@@ -1,0 +1,45 @@
+{
+  "policy_id": "spatial_round-03",
+  "split": "dev",
+  "backend": "libero",
+  "episodes": 25,
+  "standard_successes": 22,
+  "outcomes": [
+    {
+      "task_key": "spatial_t0",
+      "outcome": "place_or_articulate_fail",
+      "count": 2,
+      "example": {
+        "episode_id": "dev_002",
+        "steps_taken": 450,
+        "macro_turns": 0,
+        "sustained_success_step": null,
+        "max_bowl_lift_mm": 30.5,
+        "close_start_eef_xyz_mm": [
+          -65.2,
+          164.5,
+          934.8
+        ],
+        "finger_separation_after_8_steps_mm": 22.3
+      }
+    },
+    {
+      "task_key": "spatial_t0",
+      "outcome": "grasp_slip",
+      "count": 1,
+      "example": {
+        "episode_id": "dev_013",
+        "steps_taken": 450,
+        "macro_turns": 0,
+        "sustained_success_step": null,
+        "max_bowl_lift_mm": 12.4,
+        "close_start_eef_xyz_mm": [
+          -41.8,
+          170.8,
+          934.1
+        ],
+        "finger_separation_after_8_steps_mm": 16.6
+      }
+    }
+  ]
+}

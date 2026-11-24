@@ -1,0 +1,30 @@
+{
+  "response": {
+    "id": "38a0257d-e2d6-406b-8bdb-940729d14a6e",
+    "object": "chat.completion",
+    "created": 1795450907,
+    "model": "deepseek-flash",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "{\"parameter\": \"approach_clearance\", \"value\": 0.13, \"rationale\": \"Current value 0.115 yields 13/25 failures as grasp_slip with close_start_handle_distance 18.4 mm and max drawer travel only 33.8 mm, indicating the hand approaches too close to the cabinet and snags the handle front edge before closing, producing a shallow grasp that slips. Increasing approach_clearance to 0.13 m moves the descent path farther from the cabinet, giving a cleaner in-line approach to the handle so the gripper closes around the handle with more depth, targeting the grasp_slip failure.\"}"
+        },
+        "logprobs": null,
+        "finish_reason": "stop"
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 491,
+      "completion_tokens": 135,
+      "total_tokens": 626,
+      "prompt_tokens_details": {
+        "cached_tokens": 256
+      },
+      "prompt_cache_hit_tokens": 256,
+      "prompt_cache_miss_tokens": 235
+    },
+    "system_fingerprint": "bc19ba97cbe016479903222bb1578db6"
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "response": {
+    "id": "04992bd7-e35a-4230-b723-b854374ede04",
+    "object": "chat.completion",
+    "created": 1795451763,
+    "model": "deepseek-flash",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "{\"parameter\": \"tilt_degrees\", \"value\": -52.0, \"rationale\": \"The 13 failures are grasp_slip with the gripper closing 18.4 mm from the handle while tilted -59.5°, and the drawer only travels 33.8 mm before losing the handle. Reducing the tilt magnitude to -52° brings the approach angle closer to the handle's pull direction, improving contact alignment and grip purchase at closure so the fingers acquire the handle more centrally instead of clipping it and slipping during retraction.\"}"
+        },
+        "logprobs": null,
+        "finish_reason": "stop"
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 491,
+      "completion_tokens": 112,
+      "total_tokens": 603,
+      "prompt_tokens_details": {
+        "cached_tokens": 256
+      },
+      "prompt_cache_hit_tokens": 256,
+      "prompt_cache_miss_tokens": 235
+    },
+    "system_fingerprint": "bc19ba97cbe016479903222bb1578db6"
+  }
+}

@@ -1,0 +1,102 @@
+{
+  "rounds": 7,
+  "model": "deepseek-flash",
+  "max_tokens": 800,
+  "system": "Improve this LIBERO simulator controller using the development measurements provided. Return a JSON object with exactly parameter, value, and rationale. Modify one allowed numeric parameter to a different value. Use only the permitted range and explain which failure it targets. Lengths are metres, angles are degrees, and close_steps is an integer.",
+  "bounds": {
+    "spatial_t0": {
+      "grip_height": [
+        0.93,
+        0.975
+      ],
+      "rim_offset": [
+        0.025,
+        0.065
+      ],
+      "close_steps": [
+        8,
+        30
+      ],
+      "lift_height": [
+        1.04,
+        1.16
+      ],
+      "release_height": [
+        0.945,
+        1.005
+      ]
+    },
+    "goal_t0": {
+      "approach_clearance": [
+        0.045,
+        0.155
+      ],
+      "tilt_degrees": [
+        -110,
+        0
+      ],
+      "handle_z": [
+        0.995,
+        1.05
+      ],
+      "pull_yaw": [
+        -20,
+        20
+      ],
+      "pull": [
+        0.135,
+        0.205
+      ]
+    }
+  },
+  "protocol": {
+    "revision": "b452ab36fb758ddd4f8374e563e69dbdafe6c83c",
+    "tasks_manifest.json": "e50864bdb1b2bc796933a323de1ed6562a3a9c35503c300bbb06f144fe2bca02",
+    "splits.lock.json": "bbee8049a9ce970f02fbc986f741a64e7fdf468b0d855e0c62742fd8872becd4"
+  },
+  "sources": {
+    "demo_policy.py": "cff7170a1a38448994f59bd57048fa1e2fcbd91b729ed0e828b1ff764ada7847",
+    "libero_rsi.py": "91f3817c0f34c49ff4c43cd7d10b87a1416850ff483f87a54c528134549948ac",
+    "libero_rsi_eval.py": "569e34a8754589023790955ca03912e1724be15c7d1cbef77ae0f1739e04f697",
+    "libero_compare.py": "b4638c8a442d2448ea9334b067285c58ac21b2aab794004982e52e56306019bd",
+    "accept.py": "700bc21f3ed21f63fdf5987f8b4144347dabc224601fb95e571d70730f757954",
+    "stats.py": "33eeb750fd06f2dcac903c2db01d20014c1a864fe30807c231ecc64b69049886"
+  },
+  "baselines": {
+    "spatial_t0": {
+      "params": {
+        "horizontal_axis": 1,
+        "center_mode": 1,
+        "grip_height": 0.954,
+        "rim_offset": 0.04,
+        "close_steps": 15,
+        "lift_height": 1.07,
+        "release_height": 0.965
+      },
+      "result": "probes/spatial_t0/height954/attempt-001/result",
+      "receipts": {
+        "summary.json": "8de92c0155531c03948966dd8cb7ec8d7bda2b219e9acae17d362feb21fa8479",
+        "episodes.jsonl": "21b23195d149315220a41248bca71d4146c6a4ba19b2662226703ac96e462b94",
+        "dev_feedback.json": "6081bb688cc01e1d314cb8a162f2fa38152296bc1910b489b8307bea2e9de99e",
+        "rsi_protocol.json": "981d78ad281bcafe66eabf55ced26c546793a29428594cb65e8652a44f39bcc4"
+      }
+    },
+    "goal_t0": {
+      "params": {
+        "handle_y": -0.133,
+        "approach_clearance": 0.115,
+        "tilt_degrees": -59.5,
+        "handle_z": 1.015,
+        "pull_yaw": 0,
+        "pull": 0.165
+      },
+      "result": "probes/goal_t0/tilt59p5/attempt-001/result",
+      "receipts": {
+        "summary.json": "a1829062ed28b655a5f98347a7ecc03949f5a8b56d1da3d15dd31462a5afdc59",
+        "episodes.jsonl": "b7f47766943aa26844dcd866553b23dac8647a59a58fa65a82697e7549484d8b",
+        "dev_feedback.json": "83b9799b3357804f9049fee6b2fe56c64716708353c96b56ae015b9292eef89d",
+        "rsi_protocol.json": "981d78ad281bcafe66eabf55ced26c546793a29428594cb65e8652a44f39bcc4"
+      }
+    }
+  }
+}

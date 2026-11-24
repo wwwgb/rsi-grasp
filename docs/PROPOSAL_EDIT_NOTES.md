@@ -1,7 +1,7 @@
 # 改写记录：把 proposal 从"术语体"改成"人话体"
 
 时间 2026-11-16 · 对象 `PROPOSAL.md` / `PROPOSAL_bilingual.md`（及 pdf/docx/html）
-原稿备份 `*.before-plain.md`
+原稿备份 `*.before-plain.md` 和 `*.before-robot.md` 可从 Git 历史恢复。
 
 ---
 

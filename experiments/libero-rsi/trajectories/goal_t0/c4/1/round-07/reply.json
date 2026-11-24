@@ -1,0 +1,30 @@
+{
+  "response": {
+    "id": "9b0b6057-4032-48f0-88ec-a30381b69171",
+    "object": "chat.completion",
+    "created": 1795451667,
+    "model": "deepseek-flash",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "{\"parameter\": \"pull\", \"value\": 0.175, \"rationale\": \"Increasing pull from 0.165 m to 0.175 m (within the allowed 0.135–0.205 range, and distinct from rejected 0.195 and 0.205) targets incomplete drawer opening: the reference retraction may leave the middle drawer short of the required opening threshold, so a modest extra retraction length should complete the pull while staying far from the over-pull values that previously failed clearance checks (C4).\"}"
+        },
+        "logprobs": null,
+        "finish_reason": "stop"
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 702,
+      "completion_tokens": 112,
+      "total_tokens": 814,
+      "prompt_tokens_details": {
+        "cached_tokens": 128
+      },
+      "prompt_cache_hit_tokens": 128,
+      "prompt_cache_miss_tokens": 574
+    },
+    "system_fingerprint": "bc19ba97cbe016479903222bb1578db6"
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "response": {
+    "id": "4b320403-f1b5-48b1-899c-931fbe75d2a0",
+    "object": "chat.completion",
+    "created": 1795451153,
+    "model": "deepseek-flash",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "{\n  \"parameter\": \"handle_z\",\n  \"value\": 1.035,\n  \"rationale\": \"Raising the target grasp height by 20 mm (still within the allowed 0.995–1.05 m range) aims the close at the handle's upper portion rather than its lower/center, which the slip examples suggest is where the fingers are currently seating poorly. The grasp_slip cases show close_start_handle_distance of 18.4 mm with only 33.8 mm max drawer travel and finger separation staying at 22.4 mm, indicating the fingers are contacting the handle edge low and failing to lock. Shifting handle_z up targets that depth failure without altering approach_clearance (which was regressed at 0.075) or pull (which showed no paired improvement at 0.185).\"\n}"
+        },
+        "logprobs": null,
+        "finish_reason": "stop"
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 675,
+      "completion_tokens": 175,
+      "total_tokens": 850,
+      "prompt_tokens_details": {
+        "cached_tokens": 512
+      },
+      "prompt_cache_hit_tokens": 512,
+      "prompt_cache_miss_tokens": 163
+    },
+    "system_fingerprint": "bc19ba97cbe016479903222bb1578db6"
+  }
+}

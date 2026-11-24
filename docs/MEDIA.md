@@ -1,4 +1,30 @@
-# 复核录像索引（v2 主实验）
+# 仿真复核录像
+
+## 正式 Flash 对照的展示片段
+
+Flash C4 第 2 次运行在第 4 轮接受了一个补丁。补丁让夹爪闭合时继续向当前物体位置移动。录像用练习卷种子 2290，在同一初始场景和观测噪声下对比第 1 轮保留版和第 4 轮补丁版。旧版最终离目标 **19.6 cm**，新版最终离目标 **2.1 cm**，低于 **5 cm** 的成功阈值，且结束时已松爪。两侧成败均与逐题评测记录一致。
+
+这一个场景展示成败如何翻转。完整的 100 个练习场景里，这轮有 **43 个由失败变成功、0 个反向翻转**，成功率从 **49% 升至 92%**。正式密封考卷不参与这段录像。 [并排录像，约 7 秒](../media/flash_c4_seed2290_comparison.mp4) · [终帧对照](../media/flash_c4_seed2290_comparison.png)
+
+以下三段也从正式 Flash 实验的练习卷重放。每段约 7 秒，左右共用同一个种子和观测噪声序列。
+
+| 场景 | 对比与结果 | 展示素材 |
+| --- | --- | --- |
+| 悬空目标，种子 2754 | C4 第 1 次运行的第 2 轮。旧版掉落，距目标 **40.1 cm**；补丁版将物体送到距目标 **3.4 cm** 的位置并保持夹持。完整练习卷有 **39 个正向翻转、1 个反向翻转**，该补丁被接受。 | [MP4](../media/flash_elevated_gain_s2754.mp4) · [终帧](../media/flash_elevated_gain_s2754.png) |
+| 旧版送到目标、新版把方块留在桌上，种子 3415 | C4 第 1 次运行的第 6 轮。旧版最终距目标 **3.2 cm**，候选 **25.7 cm**。完整练习卷上 **6 个正向翻转、12 个反向翻转**，候选被拒绝。 | [MP4](../media/flash_clear_regression_s3415.mp4) · [终帧](../media/flash_clear_regression_s3415.png) |
+| 同分、不同松爪行为，种子 2570 | 比较两个锁定的 C4 最终策略。两边都在 5 cm 以内，分别是 **1.8 cm** 和 **2.0 cm**，左边到结束仍夹持，右边已松爪。 | [MP4](../media/flash_release_difference_s2570.mp4) · [终帧](../media/flash_release_difference_s2570.png) |
+
+## LIBERO-Plus 开发集展示
+
+碗放盘与开抽屉录像展示人工校准后的同回合对比。碗放盘的两轮 Flash 参数补丁均为 0/25。随后消融显示，降低抓取高度使成功数达到 22/25。[两轮 Flash 与人工消融](../experiments/libero-demo/ABLATION.md)
+
+| 回合 | 展示重点 | 素材 |
+| --- | --- | --- |
+| 碗放盘，`dev_000` | 基线抓取滑脱，人工校准后第 90 步达到成功条件 | [MP4](../experiments/libero-demo/presentation/dev_000-manual-comparison.mp4) · [PNG](../experiments/libero-demo/presentation/dev_000-manual-comparison.png) |
+| 碗放盘，`dev_002` | 基线放置失败，人工校准后第 83 步达到成功条件 | [MP4](../experiments/libero-demo/presentation/dev_002-manual-comparison.mp4) · [PNG](../experiments/libero-demo/presentation/dev_002-manual-comparison.png) |
+| 开中间抽屉，`dev_052` | 水平夹持版在第 127 步打开中间抽屉 | [MP4](../experiments/libero-demo/presentation/dev_052-drawer-comparison.mp4) · [PNG](../experiments/libero-demo/presentation/dev_052-drawer-comparison.png) |
+
+## v2 门控实验
 
 每个片段是一道题（一个种子）上的**同一道题、改动前 vs 改动后**左右对照。
 左 = 该轮之前的保留版本，右 = 该轮模型交上来的候选；底部实时显示 `|物体 − 目标|`，5 cm 以内算成功。

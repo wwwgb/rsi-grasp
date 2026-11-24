@@ -1,0 +1,181 @@
+\documentclass{article}
+\usepackage[final,nonatbib]{neurips_2024}
+\usepackage{fontspec,graphicx,xcolor,booktabs,amsmath,hyperref}
+\input{team.tex}
+\graphicspath{{../../figures/}{../../output/pdf/}{../../experiments/libero-demo/presentation/}}
+\definecolor{ink}{HTML}{172B3D}
+\definecolor{teal}{HTML}{146268}
+\hypersetup{colorlinks=true,linkcolor=teal,citecolor=teal,urlcolor=teal,
+  pdftitle={Do LLM-Generated Robot Policy Patches Transfer?},
+  pdfsubject={CUHK-Shenzhen NLP Final Project, Fall 2026}}
+\title{Do LLM-Generated Robot Policy Patches Transfer?}
+\author{\gong\quad \lv\quad \hou\\
+  The Chinese University of Hong Kong, Shenzhen}
+\makeatletter
+\renewcommand{\@noticestring}{CUHK-Shenzhen Natural Language Processing Final Project, Fall 2026, Track A5.}
+\makeatother
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We compare independent proposal sampling and iterative repair for robot controllers under a fixed request budget. On 100 unseen FetchPickAndPlace scenarios, independent sampling scored 56\% in both runs and iterative repair scored 92\% and 98\%, an average advantage of 39 percentage points. Using the same selection procedure on LIBERO-Plus, iterative repair averaged 36 percentage points above independent sampling for opening a drawer and 4 points below it for placing a bowl. The comparison uses two runs per procedure and task.
+\end{abstract}
+
+\section{Introduction}
+When an agent revises a controller from simulator feedback, the choice of which candidate to retain shapes the next proposal. Our question is whether this iterative search produces better held-out performance than independently sampling candidates under the same model-call budget. A preliminary comparison found that a strict paired gate retained one patch out of twenty and preserved a held-out improvement from 31\% to 54\%. Eighteen subsequent proposals changed no development outcome. This motivated a direct comparison of iterative repair with independent restarts.
+
+\section{Related work}
+Code as Policies demonstrates that language models can generate executable robot controllers from language instructions \cite{liang}. We use an existing controller and simulator failure summaries as inputs to code revision. RSI-Exam studies iterative improvement with explicit resource limits and a hidden grader \cite{rsi}. We apply that protocol to a noisy robot manipulation task and compare two search procedures with a common paired decision rule.
+
+\section{Method}
+\textbf{Task and proposals.} We use FetchPickAndPlace with a 50-step horizon and Gaussian observation noise of standard deviation 10 mm. Success requires an object-to-goal distance below 5 cm at the final step. All runs begin with the CaPV0 controller and use the same 100 development episodes. The prompt contains source code and summaries of failure clusters. Each proposed patch must add and delete at most 20 lines in total. Syntax and interface checks precede a three-episode smoke test and full evaluation.
+
+\textbf{Paired gate.} Let $b$ count development episodes that change from failure to success and $c$ count the reverse. We accept a directional improvement when $b>c$ and the two-sided exact McNemar $p$-value is below .05 \cite{mcnemar}. For $b+c>0$, the implementation evaluates
+\[
+p=\min\!\left(1,\,2\sum_{i=0}^{\min(b,c)}
+  \binom{b+c}{i}2^{-(b+c)}\right).
+\]
+A proposal with no flips is ineligible. Independent sampling always compares proposals against CaPV0 and selects the eligible candidate with the highest development score, breaking ties by earliest round. Iterative C4 compares each candidate against the current incumbent, keeps a passing patch, and feeds rejection reasons back into subsequent prompts. Both procedures fall back to CaPV0 if no proposal passes.
+
+\section{Evaluation}
+We ran each procedure twice with 20 requests per run and a 32,768-token response cap. All formal runs used \texttt{deepseek-flash}, identified by the provider as DeepSeek-V4.1-Flash-1017 on the run date \cite{deepseek}. Invalid and duplicate proposals consumed request budget. Candidate code ran in a network-disabled simulator process. We committed the 100 fresh scenarios by hash before generation, locked the four finalists, then evaluated their positions in one sealed batch. The primary metric is held-out success-rate gain relative to CaPV0.
+
+\section{Results}
+\subsection{Formal matched-budget comparison}
+\begin{center}
+\begin{minipage}{\linewidth}\centering
+\small
+\renewcommand{\arraystretch}{1.18}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Procedure & Run & Development & Holdout & Holdout gain & Gain gap \\
+\midrule
+CaPV0 & -- & 31\% & 34\% & -- & -- \\
+Independent sampling & 1 & 53\% & 56\% & +22 pp & 0 pp \\
+Independent sampling & 2 & 53\% & 56\% & +22 pp & 0 pp \\
+Iterative C4 & 1 & 91\% & 92\% & +58 pp & -2 pp \\
+Iterative C4 & 2 & 92\% & 98\% & +64 pp & +3 pp \\
+\bottomrule
+\end{tabular}
+
+\smallskip
+\textbf{Table 1.} Fetch results. Gain gap is held-out gain minus development gain, each relative to CaPV0 on the corresponding split.
+\end{minipage}
+\end{center}
+Iteration averaged 95\% on the holdout, compared with 56\% for independent sampling. Each iterative run accepted two patches. Each independent run evaluated 13 candidates after seven exceeded the edit cap. Both iterative runs evaluated all 20 candidates. All 80 requests returned. Runs took 16.2--19.2 minutes and the estimated total API cost was \$0.26--\$0.54. The comparison includes differences in candidate validity and feedback.
+
+\subsection{Historical gate comparison}
+In v2, the holdout baseline was 31\%. Always accepting scored 16\%, rejecting only development drops above 10 points scored 43\%, and the exact paired gate scored 54\%. Corrected counts of accepted harmful patches were 7, 3, and 0, using a holdout drop greater than one point. The interrupted Pro run was exploratory. Formal Flash runs restarted before holdout scoring.
+
+\begin{center}
+\begin{minipage}{\linewidth}\centering
+\includegraphics[width=.64\linewidth]{fig_v3_flash_gains.pdf}\par
+{\small\textbf{Figure 1.} Gains relative to CaPV0 for each formal run. Development and holdout gains use their respective baseline scores.}
+\end{minipage}
+\end{center}
+
+\section{Reproducibility}
+The archive contains the locked policies, 80 round traces, development inputs, and holdout scores. From the repository root, run the following command to replay the gates and verify hashes. The team holds the seed file for authorized score verification.\par
+\noindent{\small\ttfamily python3 code/report\_v3.py experiments/v3-flash}\par
+
+\section{Simulation replays and release analysis}
+\begin{center}
+\begin{minipage}{\linewidth}\centering
+\includegraphics[width=.86\linewidth]{rsi-flash-simulation-replays.pdf}\par
+\smallskip
+{\small\textbf{Figure 2.} Matched final-step views from the development split. Panels (a)--(c) compare an incumbent and a candidate. Panel (d) compares two locked finalists. The digital PDF includes the four matching MP4 files in its attachments panel.}
+\end{minipage}
+\end{center}
+
+In \textbf{(a)}, moving toward the object while closing the gripper recovered the tabletop target. That patch changed 43 failures into successes across the full development set, with zero reversals. In \textbf{(b)}, a deeper approach and slower lift recovered an elevated target. That round produced 39 improvements and 1 regression. In \textbf{(c)}, the candidate left the block behind and increased the final distance from 3.2 cm to 25.7 cm. It improved 6 development episodes and regressed 12, so the gate retained the incumbent.
+
+In \textbf{(d)}, both finalists pass the position criterion, while only one opens its gripper and releases the object. Across the 54 tabletop development episodes, the second iterative finalist achieved positional success with the object unheld at episode end on 53 episodes. The other three finalists had zero on this joint indicator. A release-aware holdout would be needed to estimate transfer for completed placement.
+
+\section{LIBERO-Plus replication}
+We applied the same search and selection procedures to bowl placement and middle-drawer opening in LIBERO-RSI Bench \cite{libero}. Both use RGB-D observations, end-effector control, and official simulator success checks on an RTX 5090. In LIBERO the model proposes one bounded numeric change at a time, using failure categories and measured grasp or drawer motion. We selected one shared starting policy per task on development data, leaving room for the C4 rule to accept improvements. Each task used the same 25 development episodes for all proposals. The standard horizons were 220 steps for bowl placement and 300 for drawer opening.
+
+We ran two independent searches and two C4 searches per task with seven requests per run. Frozen configurations were verified before separate simulator processes scored them on 25 held-out episodes per task and policy. Fetch uses private committed seeds. The LIBERO split is public and the workflow opens it only after the final configurations are locked.
+
+\begin{center}
+\begin{minipage}{\linewidth}\centering
+\small
+\begin{tabular}{@{}llrrrr@{}}
+\toprule
+Task & Version & Dev. & Holdout & Holdout gain & Gain gap \\
+\midrule
+Bowl & Baseline & 13/25 & 16/25 & -- & -- \\
+ & Independent 1 & 24/25 & 25/25 & +36 pp & -8 pp \\
+ & Independent 2 & 24/25 & 25/25 & +36 pp & -8 pp \\
+ & C4 1 & 23/25 & 23/25 & +28 pp & -12 pp \\
+ & C4 2 & 22/25 & 25/25 & +36 pp & 0 pp \\
+\midrule
+Drawer & Baseline & 12/25 & 7/25 & -- & -- \\
+ & Independent 1 & 12/25 & 7/25 & 0 pp & 0 pp \\
+ & Independent 2 & 25/25 & 25/25 & +72 pp & +20 pp \\
+ & C4 1 & 25/25 & 25/25 & +72 pp & +20 pp \\
+ & C4 2 & 25/25 & 25/25 & +72 pp & +20 pp \\
+\bottomrule
+\end{tabular}\par
+\smallskip
+\textbf{Table 2.} Locked LIBERO policies on development and in-distribution holdout episodes.
+\end{minipage}
+\end{center}
+
+\textbf{Results and cost.} Independent sampling averaged 100\% on the bowl holdout, compared with 96\% for C4. On the drawer holdout, C4 averaged 100\%, compared with 64\% for independent sampling. One independent drawer run found no eligible patch and returned the baseline. Each C4 run retained one patch, leaving the effect of stacking LIBERO patches unresolved. Of 56 model requests, 47 led to full candidate evaluations, with 41,715 provider-reported tokens. Summed candidate evaluation time ranged from 17.0 to 29.7 minutes per run, excluding API time. The locked batch comprised 250 simulator rollouts.
+
+\section{Exploratory LIBERO failures and ablation}
+An earlier bowl-placement study used the same task's 25 development episodes to diagnose grasp slip. Both the 220-step standard horizon and the 450-step extended horizon gave the same counts.
+
+DeepSeek Flash first changed the rim approach from the world X axis to the Y axis, along which the fingers close. After three unsuccessful pilot replays, the second proposal enabled an existing RGB-D circle fit to estimate the bowl center. The initial controller and both model-generated variants scored 0/25 at both horizons. The two proposals used 1,210 tokens in total. Grasp slip remained the most frequent failure.
+
+The manual ablation used the second Flash version as its reference and changed two parameters in a $2\times2$ design. All four cells used the same episodes. The three new cells required 75 simulator rollouts.
+
+\begin{center}
+\begin{minipage}{\linewidth}\centering
+\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Controller & Grasp height & Rim offset & Successes \\
+\midrule
+Flash round 2 reference & 958 mm & 40 mm & 0/25 \\
+Lower height only & 942 mm & 40 mm & \textbf{22/25} \\
+Larger offset only & 958 mm & 50 mm & 0/25 \\
+Both changes & 942 mm & 50 mm & \textbf{22/25} \\
+\bottomrule
+\end{tabular}\par
+\smallskip
+\textbf{Table 3.} Manual bowl-placement ablation on the locked development episodes.
+\end{minipage}
+\end{center}
+
+Lowering grasp height improved success by 88 percentage points at either offset. At the lower height, increasing the offset recovered two episodes and regressed two others. The offset moves both grasp and placement waypoints, so its stage-specific effects remain unresolved.
+
+\begin{center}
+\begin{minipage}{\linewidth}\centering
+\includegraphics[width=.48\linewidth]{dev_000-manual-comparison.png}\hfill
+\includegraphics[width=.48\linewidth]{dev_052-drawer-comparison.png}\par
+\smallskip
+{\small\textbf{Figure 3.} Same-episode replays of manually calibrated bowl placement and drawer opening. The drawer change succeeded in all three development examples, up from zero. The PDF includes both bowl clips and the drawer clip.}
+\end{minipage}
+\end{center}
+
+\section{Limitations and conclusion}
+Each study used two repetitions per task and procedure. Repeated testing on the same development cases makes the paired $p$-value a selection rule without an experiment-wide error guarantee. The Fetch holdout measured final position, and its development replays show that positional success can coexist with incomplete release. LIBERO tested only in-distribution transfer. Iterative repair scored higher in both Fetch repetitions and in the average drawer result. Independent sampling scored higher on average for bowl placement. The task-level results are descriptive.
+
+\subsection*{Disclosures}
+
+\textbf{Individual contributions.} \gong\ implemented the FetchPickAndPlace task and developed the harness for paired evaluation and C4 gating. \lv\ used the shared harness to implement the LIBERO middle-drawer opening extension. \hou\ used the shared harness to implement the LIBERO bowl-to-plate extension.
+
+\textbf{Generative AI use.} DeepSeek V4 Pro generated exploratory Fetch controllers. DeepSeek Flash generated formal Fetch code patches and LIBERO parameter proposals. Codex assisted with implementation, experiment execution, analysis, writing, and typesetting.
+
+\begin{thebibliography}{9}
+\small
+\setlength{\itemsep}{1pt}
+\bibitem{liang} Jacky Liang, Wenlong Huang, Fei Xia, Peng Xu, Karol Hausman, Brian Ichter, Pete Florence, and Andy Zeng. 2023. \emph{Code as Policies: Language Model Programs for Embodied Control}. \href{https://arxiv.org/abs/2209.07753}{arXiv:2209.07753}.
+\bibitem{rsi} RSI-Exam Project. 2026. \emph{Benchmarking Recursive Self-Improvement through Executable Research}. \href{https://rsi-exam.ai/}{RSI-Exam project site}.
+\bibitem{mcnemar} Quinn McNemar. 1947. Note on the sampling error of the difference between correlated proportions or percentages. \emph{Psychometrika}, 12(2):153--157. \href{https://doi.org/10.1007/BF02295996}{DOI}.
+\bibitem{deepseek} DeepSeek. 2026. \emph{Models and Pricing}. \href{https://api-docs.deepseek.com/quick_start/pricing/}{DeepSeek API documentation}.
+\bibitem{libero} LIBERO-RSI Bench. 2026. \href{https://github.com/haoxixi1/libero-rsi-bench/tree/b452ab36fb758ddd4f8374e563e69dbdafe6c83c}{Evaluation harness and split specification, revision b452ab3}. Based on \href{https://github.com/sylvestf/LIBERO-plus}{LIBERO-Plus}.
+\end{thebibliography}
+\end{document}

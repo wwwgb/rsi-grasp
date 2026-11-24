@@ -1,0 +1,16 @@
+{
+  "round": 7,
+  "accepted": false,
+  "model": "deepseek-flash",
+  "usage": {
+    "prompt_tokens": 491,
+    "completion_tokens": 165,
+    "total_tokens": 656,
+    "prompt_tokens_details": {
+      "cached_tokens": 256
+    },
+    "prompt_cache_hit_tokens": 256,
+    "prompt_cache_miss_tokens": 235
+  },
+  "reason": "invalid proposal: Proposal leaves the current setting unchanged"
+}

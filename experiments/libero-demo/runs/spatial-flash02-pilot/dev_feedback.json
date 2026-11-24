@@ -1,0 +1,20 @@
+{
+  "policy_id": "spatial_flash02",
+  "split": "dev",
+  "backend": "libero",
+  "episodes": 3,
+  "standard_successes": 0,
+  "outcomes": [
+    {
+      "task_key": "spatial_t0",
+      "outcome": "grasp_slip",
+      "count": 3,
+      "example": {
+        "episode_id": "dev_000",
+        "steps_taken": 450,
+        "macro_turns": 0,
+        "sustained_success_step": null
+      }
+    }
+  ]
+}

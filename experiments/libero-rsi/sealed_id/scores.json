@@ -1,0 +1,66 @@
+{
+  "spatial_t0": {
+    "baseline": {
+      "episodes": 25,
+      "candidate_successes": 16,
+      "improved": 0,
+      "regressed": 0
+    },
+    "independent-1": {
+      "episodes": 25,
+      "candidate_successes": 25,
+      "improved": 9,
+      "regressed": 0
+    },
+    "independent-2": {
+      "episodes": 25,
+      "candidate_successes": 25,
+      "improved": 9,
+      "regressed": 0
+    },
+    "c4-1": {
+      "episodes": 25,
+      "candidate_successes": 23,
+      "improved": 7,
+      "regressed": 0
+    },
+    "c4-2": {
+      "episodes": 25,
+      "candidate_successes": 25,
+      "improved": 9,
+      "regressed": 0
+    }
+  },
+  "goal_t0": {
+    "baseline": {
+      "episodes": 25,
+      "candidate_successes": 7,
+      "improved": 0,
+      "regressed": 0
+    },
+    "independent-1": {
+      "episodes": 25,
+      "candidate_successes": 7,
+      "improved": 0,
+      "regressed": 0
+    },
+    "independent-2": {
+      "episodes": 25,
+      "candidate_successes": 25,
+      "improved": 18,
+      "regressed": 0
+    },
+    "c4-1": {
+      "episodes": 25,
+      "candidate_successes": 25,
+      "improved": 18,
+      "regressed": 0
+    },
+    "c4-2": {
+      "episodes": 25,
+      "candidate_successes": 25,
+      "improved": 18,
+      "regressed": 0
+    }
+  }
+}

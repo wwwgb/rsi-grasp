@@ -1,0 +1,30 @@
+{
+  "response": {
+    "id": "580d198f-f352-491c-b87b-af629d11d3aa",
+    "object": "chat.completion",
+    "created": 1795450903,
+    "model": "deepseek-flash",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "{\"parameter\": \"pull\", \"value\": 0.185, \"rationale\": \"The dominant failure is grasp_slip with only ~33.8 mm of drawer travel before losing the handle, indicating the retraction distance is too short to fully disengage/secure the grasp. Increasing pull from 0.165 toward the upper allowed range gives more drawer travel after closing, targeting the limited-travel slip failure. (Reducing approach_clearance to 0.075 was rejected, so avoid that axis; tilt and handle_z are geometrically constrained.)\"}"
+        },
+        "logprobs": null,
+        "finish_reason": "stop"
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 583,
+      "completion_tokens": 115,
+      "total_tokens": 698,
+      "prompt_tokens_details": {
+        "cached_tokens": 384
+      },
+      "prompt_cache_hit_tokens": 384,
+      "prompt_cache_miss_tokens": 199
+    },
+    "system_fingerprint": "bc19ba97cbe016479903222bb1578db6"
+  }
+}

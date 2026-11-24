@@ -109,8 +109,7 @@ python3 reeval.py --policy code/outbox/v2_c4crash_r01.py --split A
 # → 成功率 30%  (30/100)   hash 8e803afdfe99
 ```
 
-`code/outbox/` 里是 290 个实际产生过的候选策略（文件名 `<run>_r<轮>.py`），
-每一个的分数都记在对应 `trace.jsonl` 里，可以任选一个对照。
+`code/outbox/` 保留历史候选、最终版本和回放脚本引用的策略源文件。正式轮次的分数可在对应的 `trace.jsonl` 中核对，候选文件名形如 `<run>_r<轮>.py`。
 
 注意：`reeval.py` **只碰练习卷**。考卷不走这条路，也不该走——见 §7。
 
@@ -220,7 +219,7 @@ rsi_grasp_rsi/
 │  ├─ bench/              stub 台架（8 个变异体，仅验管道，不是结果）
 │  ├─ rsi_lab/            仿真原语：common.py / cap_policies.py 等
 │  ├─ runs/               三条主轨迹 + 三条台架轨迹（trace / 逐轮候选 / 密封评分）
-│  └─ outbox/             290 个实际产生过的候选策略（可逐个重评）
+│  └─ outbox/             历史候选、最终策略和回放快照
 ├─ docs/                  README、RESULTS_v2、预注册、CHANGES、MEDIA、开题报告
 ├─ figures/               fig_panels_v2.png（分数轨迹）、fig_bars_v2.png（汇总）
 └─ media/                 3 段复核录像（1 个好改动 / 2 个坏改动）

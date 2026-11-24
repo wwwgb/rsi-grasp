@@ -1,0 +1,150 @@
+{
+  "task": "spatial_t0",
+  "controller": "Put the black bowl between the plate and ramekin onto the plate. The fixed controller uses RGB-D to estimate the bowl centre, approaches the rim, descends to grip_height, closes for close_steps, lifts and carries at lift_height, and opens at release_height. rim_offset shifts the grab and drop waypoints along the fingers' closing axis.",
+  "reference": {
+    "horizontal_axis": 1,
+    "center_mode": 1,
+    "grip_height": 0.94,
+    "rim_offset": 0.04,
+    "close_steps": 15,
+    "lift_height": 1.07,
+    "release_height": 0.965
+  },
+  "allowed": {
+    "grip_height": [
+      0.93,
+      0.975
+    ],
+    "rim_offset": [
+      0.025,
+      0.065
+    ],
+    "close_steps": [
+      8,
+      30
+    ],
+    "lift_height": [
+      1.04,
+      1.16
+    ],
+    "release_height": [
+      0.945,
+      1.005
+    ]
+  },
+  "feedback": {
+    "policy_id": "spatial_round-01",
+    "split": "dev",
+    "backend": "libero",
+    "episodes": 25,
+    "standard_successes": 22,
+    "outcomes": [
+      {
+        "task_key": "spatial_t0",
+        "outcome": "grasp_slip",
+        "count": 1,
+        "example": {
+          "episode_id": "dev_013",
+          "steps_taken": 450,
+          "macro_turns": 0,
+          "sustained_success_step": null,
+          "max_bowl_lift_mm": 5.8,
+          "close_start_eef_xyz_mm": [
+            -40.9,
+            170.9,
+            940.2
+          ],
+          "finger_separation_after_8_steps_mm": 15.1
+        }
+      },
+      {
+        "task_key": "spatial_t0",
+        "outcome": "place_or_articulate_fail",
+        "count": 2,
+        "example": {
+          "episode_id": "dev_018",
+          "steps_taken": 450,
+          "macro_turns": 0,
+          "sustained_success_step": null,
+          "max_bowl_lift_mm": 12.8,
+          "close_start_eef_xyz_mm": [
+            -58.7,
+            157.7,
+            940.2
+          ],
+          "finger_separation_after_8_steps_mm": 21.1
+        }
+      }
+    ]
+  },
+  "recent_rejections": [
+    {
+      "round": 3,
+      "reason": "C4 rejected",
+      "params": {
+        "horizontal_axis": 1,
+        "center_mode": 1,
+        "grip_height": 0.935,
+        "rim_offset": 0.04,
+        "close_steps": 15,
+        "lift_height": 1.07,
+        "release_height": 0.965
+      },
+      "paired_flips": {
+        "improved": 2,
+        "regressed": 2
+      }
+    },
+    {
+      "round": 4,
+      "reason": "C4 rejected",
+      "params": {
+        "horizontal_axis": 1,
+        "center_mode": 1,
+        "grip_height": 0.94,
+        "rim_offset": 0.04,
+        "close_steps": 22,
+        "lift_height": 1.07,
+        "release_height": 0.965
+      },
+      "paired_flips": {
+        "improved": 1,
+        "regressed": 1
+      }
+    },
+    {
+      "round": 5,
+      "reason": "C4 rejected",
+      "params": {
+        "horizontal_axis": 1,
+        "center_mode": 1,
+        "grip_height": 0.94,
+        "rim_offset": 0.035,
+        "close_steps": 15,
+        "lift_height": 1.07,
+        "release_height": 0.965
+      },
+      "paired_flips": {
+        "improved": 2,
+        "regressed": 1
+      }
+    },
+    {
+      "round": 6,
+      "reason": "C4 rejected",
+      "params": {
+        "horizontal_axis": 1,
+        "center_mode": 1,
+        "grip_height": 0.94,
+        "rim_offset": 0.04,
+        "close_steps": 20,
+        "lift_height": 1.07,
+        "release_height": 0.965
+      },
+      "paired_flips": {
+        "improved": 0,
+        "regressed": 0
+      }
+    }
+  ]
+}

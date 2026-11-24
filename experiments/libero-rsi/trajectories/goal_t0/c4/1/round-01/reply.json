@@ -1,0 +1,30 @@
+{
+  "response": {
+    "id": "f60f1da5-c006-46a8-947d-c5137c136db7",
+    "object": "chat.completion",
+    "created": 1795450600,
+    "model": "deepseek-flash",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "{\"parameter\": \"pull\", \"value\": 0.175, \"rationale\": \"13/25 dev episodes end in grasp_slip with only ~33.8 mm of drawer travel before the gripper loses the handle. The example reaches the handle at 18.4 mm with fingers still 22.4 mm apart after closing, so the grip is marginal. Increasing pull from 0.165 to 0.175 m (within the allowed 0.135–0.205 range) gives a slightly longer retraction phase so a marginal grip has more chance to seat and translate the drawer before slip terminates the episode, targeting the grasp_slip failure without altering the approach geometry.\"}"
+        },
+        "logprobs": null,
+        "finish_reason": "stop"
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 491,
+      "completion_tokens": 142,
+      "total_tokens": 633,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "prompt_cache_hit_tokens": 0,
+      "prompt_cache_miss_tokens": 491
+    },
+    "system_fingerprint": "bc19ba97cbe016479903222bb1578db6"
+  }
+}

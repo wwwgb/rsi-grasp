@@ -1,0 +1,30 @@
+{
+  "response": {
+    "id": "f0667397-e0b6-442b-b8b3-f5c323dcbbdc",
+    "object": "chat.completion",
+    "created": 1795450830,
+    "model": "deepseek-flash",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "{\"parameter\": \"rim_offset\", \"value\": 0.055, \"rationale\": \"Increasing rim_offset from 0.04 to 0.055 shifts the grasp waypoint further along the fingers' closing axis, giving a more centered grip on the bowl rim. This targets the grasp_slip and place_or_articulate_fail outcomes, where finger_separation_after_8_steps (15.1 mm and 21.1 mm) and low max_bowl_lift (5.8 and 12.8 mm) indicate shallow, off-center grasps that fail to seat the rim between the fingers.\"}"
+        },
+        "logprobs": null,
+        "finish_reason": "stop"
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 620,
+      "completion_tokens": 130,
+      "total_tokens": 750,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "prompt_cache_hit_tokens": 0,
+      "prompt_cache_miss_tokens": 620
+    },
+    "system_fingerprint": "bc19ba97cbe016479903222bb1578db6"
+  }
+}

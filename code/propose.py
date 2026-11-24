@@ -74,6 +74,15 @@ class Gen(BaseCaP):
 """
 
 
+class InsufficientBalance(RuntimeError):
+    """The provider rejected the request before generation."""
+
+
+def billing_rejection(row):
+    return row.get("status") == "proposal_failed" and (
+        row.get("error_code") == 402 or "402 Client Error" in row.get("error", ""))
+
+
 def build_prompt(base_src, attribution, rejected, round_idx, steps=50, noise=0.01,
                  closed=0.075, max_diff=None):
     rejected_txt = "（无）" if not rejected else "\n".join(
@@ -106,7 +115,7 @@ def stub(round_idx, order_path=None):
 
 # ---------------- provider: http ----------------
 
-def http(prompt, retries=3, raw_path=None):
+def http(prompt, retries=3, raw_path=None, usage=None, single_call=False):
     """调模型. 原始回复一律落盘 (审计 + 事后看它到底写了什么)."""
     import requests
     if not config.API_KEY:
@@ -120,13 +129,20 @@ def http(prompt, retries=3, raw_path=None):
         temperature=config.TEMPERATURE,
         max_tokens=config.MAX_TOKENS,
     )
+    if single_call:
+        payload.update(thinking={"type": "enabled"}, reasoning_effort="high")
     last = None
-    for attempt in range(retries):
+    for attempt in range(1 if single_call else retries):
         try:
             r = requests.post(url, json=payload, timeout=900,
                               headers={"Authorization": f"Bearer {config.API_KEY}"})
+            if r.status_code == 402:
+                raise InsufficientBalance("DeepSeek returned HTTP 402 (insufficient balance)")
             r.raise_for_status()
-            msg = r.json()["choices"][0]["message"]
+            response = r.json()
+            if usage is not None:
+                usage.update(response.get("usage") or {})
+            msg = response["choices"][0]["message"]
             content = msg.get("content") or ""
             if raw_path:
                 with open(raw_path + f".try{attempt}.txt", "w") as f:
@@ -135,17 +151,19 @@ def http(prompt, retries=3, raw_path=None):
                         f.write("## reasoning\n" + msg["reasoning_content"] + "\n")
                     f.write("## content (len=%d)\n" % len(content))
                     f.write(content)
-            if "class Gen" in content:
+            if single_call or "class Gen" in content:
                 return content
             last = ValueError(f"回复里没有 class Gen (len={len(content)})")
+        except InsufficientBalance:
+            raise
         except Exception as e:
             last = e
     raise RuntimeError(f"模型调用失败: {last}")
 
 
-def propose(provider, prompt, round_idx, raw_path=None):
+def propose(provider, prompt, round_idx, raw_path=None, single_call=False, usage=None):
     if provider == "stub":
         return stub(round_idx)
     if provider == "http":
-        return http(prompt, raw_path=raw_path)
+        return http(prompt, raw_path=raw_path, usage=usage, single_call=single_call)
     raise KeyError(f"未知 provider {provider}")

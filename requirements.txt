@@ -2,3 +2,4 @@ mujoco==2.3.7
 gymnasium==0.28.1
 gymnasium-robotics==1.2.4
 numpy==1.26.4
+requests==2.32.5

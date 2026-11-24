@@ -1,0 +1,30 @@
+{
+  "response": {
+    "id": "28208c51-325c-4df5-9105-2c0ed6812bbc",
+    "object": "chat.completion",
+    "created": 1795451094,
+    "model": "deepseek-flash",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "{\n  \"parameter\": \"grip_height\",\n  \"value\": 0.935,\n  \"rationale\": \"Lowers the grasp height slightly to engage more of the bowl rim, targeting the grasp_slip failure where finger separation after 8 steps was only 15.1 mm and max lift was 5.8 mm. This is within the allowed 0.93–0.975 range and remains distinct from the reference 0.94.\"\n}"
+        },
+        "logprobs": null,
+        "finish_reason": "stop"
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 716,
+      "completion_tokens": 95,
+      "total_tokens": 811,
+      "prompt_tokens_details": {
+        "cached_tokens": 512
+      },
+      "prompt_cache_hit_tokens": 512,
+      "prompt_cache_miss_tokens": 204
+    },
+    "system_fingerprint": "bc19ba97cbe016479903222bb1578db6"
+  }
+}

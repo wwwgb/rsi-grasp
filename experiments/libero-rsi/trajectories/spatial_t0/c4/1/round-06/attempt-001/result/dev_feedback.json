@@ -1,0 +1,27 @@
+{
+  "policy_id": "spatial_round-06",
+  "split": "dev",
+  "backend": "libero",
+  "episodes": 25,
+  "standard_successes": 23,
+  "outcomes": [
+    {
+      "task_key": "spatial_t0",
+      "outcome": "grasp_slip",
+      "count": 2,
+      "example": {
+        "episode_id": "dev_013",
+        "steps_taken": 450,
+        "macro_turns": 0,
+        "sustained_success_step": null,
+        "max_bowl_lift_mm": 5.2,
+        "close_start_eef_xyz_mm": [
+          -40.7,
+          171.0,
+          943.9
+        ],
+        "finger_separation_after_8_steps_mm": 14.3
+      }
+    }
+  ]
+}

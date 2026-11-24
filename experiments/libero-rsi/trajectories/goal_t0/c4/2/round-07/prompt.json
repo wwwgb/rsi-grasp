@@ -1,0 +1,108 @@
+{
+  "task": "goal_t0",
+  "controller": "Pull open the middle drawer. The fixed controller tilts its wrist about world X, descends in front of the cabinet with approach_clearance, reaches the handle at handle_z, closes, then retracts by pull metres. pull_yaw is measured from world positive Y towards positive X.",
+  "reference": {
+    "handle_y": -0.133,
+    "approach_clearance": 0.145,
+    "tilt_degrees": -59.5,
+    "handle_z": 1.015,
+    "pull_yaw": 0,
+    "pull": 0.165
+  },
+  "allowed": {
+    "approach_clearance": [
+      0.045,
+      0.155
+    ],
+    "tilt_degrees": [
+      -110,
+      0
+    ],
+    "handle_z": [
+      0.995,
+      1.05
+    ],
+    "pull_yaw": [
+      -20,
+      20
+    ],
+    "pull": [
+      0.135,
+      0.205
+    ]
+  },
+  "feedback": {
+    "policy_id": "drawer_round-05",
+    "split": "dev",
+    "backend": "libero",
+    "episodes": 25,
+    "standard_successes": 25,
+    "outcomes": []
+  },
+  "recent_rejections": [
+    {
+      "round": 2,
+      "reason": "C4 rejected",
+      "params": {
+        "handle_y": -0.133,
+        "approach_clearance": 0.115,
+        "tilt_degrees": -59.5,
+        "handle_z": 1.015,
+        "pull_yaw": 0,
+        "pull": 0.185
+      },
+      "paired_flips": {
+        "improved": 0,
+        "regressed": 0
+      }
+    },
+    {
+      "round": 3,
+      "reason": "C4 rejected",
+      "params": {
+        "handle_y": -0.133,
+        "approach_clearance": 0.115,
+        "tilt_degrees": -59.5,
+        "handle_z": 1.035,
+        "pull_yaw": 0,
+        "pull": 0.165
+      },
+      "paired_flips": {
+        "improved": 0,
+        "regressed": 12
+      }
+    },
+    {
+      "round": 4,
+      "reason": "C4 rejected",
+      "params": {
+        "handle_y": -0.133,
+        "approach_clearance": 0.095,
+        "tilt_degrees": -59.5,
+        "handle_z": 1.015,
+        "pull_yaw": 0,
+        "pull": 0.165
+      },
+      "paired_flips": {
+        "improved": 0,
+        "regressed": 9
+      }
+    },
+    {
+      "round": 6,
+      "reason": "C4 rejected",
+      "params": {
+        "handle_y": -0.133,
+        "approach_clearance": 0.145,
+        "tilt_degrees": -59.5,
+        "handle_z": 1.015,
+        "pull_yaw": 4.0,
+        "pull": 0.165
+      },
+      "paired_flips": {
+        "improved": 0,
+        "regressed": 25
+      }
+    }
+  ]
+}

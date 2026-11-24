@@ -1,0 +1,18 @@
+{
+  "model": "deepseek-flash",
+  "usage": {
+    "prompt_tokens": 406,
+    "completion_tokens": 216,
+    "total_tokens": 622,
+    "prompt_tokens_details": {
+      "cached_tokens": 0
+    },
+    "prompt_cache_hit_tokens": 0,
+    "prompt_cache_miss_tokens": 406
+  },
+  "candidate": {
+    "parameter": "center_mode",
+    "value": 1,
+    "rationale": "The failure is a centering error: with rim_offset=.040 the controller commanded x=-0.047,y=0.175, while the true bowl center was x=-0.063,y=0.202, so the grasp point sat ~0.027 m short in y, inside the bowl opening, causing the shallow push (bowl moved y .202→.228) rather than a lift. The stock median estimate (x=-0.047,y=0.215) is itself ~0.018 m biased in x relative to truth, whereas RGB-D rim circle fitting estimated x=-0.063,y=0.200, matching the verified true center within ~2 mm. Enabling center_mode=1 (RGB-D rim circle fit) corrects the lateral centering directly, so the same rim_offset lands on the rim rather than inside the bowl; it is observation-only with a bounds-checked fallback, keeping grip_height and close timing unchanged."
+  }
+}

@@ -1,0 +1,86 @@
+{
+  "CaPV0": {
+    "all": {
+      "total": 100,
+      "success": 31,
+      "success_not_held": 31,
+      "failure_clusters": {
+        "slip": 69
+      }
+    },
+    "elevated": {
+      "total": 46,
+      "success": 0,
+      "success_not_held": 0,
+      "failure_clusters": {
+        "slip": 46
+      }
+    },
+    "on_table": {
+      "total": 54,
+      "success": 31,
+      "success_not_held": 31,
+      "failure_clusters": {
+        "slip": 23
+      }
+    }
+  },
+  "v3_iterative_1_r01": {
+    "all": {
+      "total": 100,
+      "success": 53,
+      "success_not_held": 0,
+      "failure_clusters": {
+        "place_offset": 6,
+        "slip": 41
+      }
+    },
+    "elevated": {
+      "total": 46,
+      "success": 20,
+      "success_not_held": 0,
+      "failure_clusters": {
+        "place_offset": 2,
+        "slip": 24
+      }
+    },
+    "on_table": {
+      "total": 54,
+      "success": 33,
+      "success_not_held": 0,
+      "failure_clusters": {
+        "place_offset": 4,
+        "slip": 17
+      }
+    }
+  },
+  "v3_iterative_1_r02": {
+    "all": {
+      "total": 100,
+      "success": 91,
+      "success_not_held": 0,
+      "failure_clusters": {
+        "place_offset": 4,
+        "slip": 5
+      }
+    },
+    "elevated": {
+      "total": 46,
+      "success": 40,
+      "success_not_held": 0,
+      "failure_clusters": {
+        "place_offset": 3,
+        "slip": 3
+      }
+    },
+    "on_table": {
+      "total": 54,
+      "success": 51,
+      "success_not_held": 0,
+      "failure_clusters": {
+        "place_offset": 1,
+        "slip": 2
+      }
+    }
+  }
+}

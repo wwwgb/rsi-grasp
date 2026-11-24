@@ -1,0 +1,31 @@
+{
+  "policy_id": "spatial_ablation-low-height",
+  "split": "dev",
+  "backend": "libero",
+  "episodes": 25,
+  "standard_successes": 22,
+  "outcomes": [
+    {
+      "task_key": "spatial_t0",
+      "outcome": "place_or_articulate_fail",
+      "count": 2,
+      "example": {
+        "episode_id": "dev_006",
+        "steps_taken": 450,
+        "macro_turns": 0,
+        "sustained_success_step": null
+      }
+    },
+    {
+      "task_key": "spatial_t0",
+      "outcome": "grasp_slip",
+      "count": 1,
+      "example": {
+        "episode_id": "dev_013",
+        "steps_taken": 450,
+        "macro_turns": 0,
+        "sustained_success_step": null
+      }
+    }
+  ]
+}

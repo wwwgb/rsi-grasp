@@ -1,0 +1,6 @@
+{
+  "protocol": "v3",
+  "n_seeds": 100,
+  "sealed_sha256": "013215a6c7c3a8dd0cfde2d0f8f69345e7f36f6f5c3a49f7ee2428c8255abd72",
+  "development_a_sha256": "4c695b824cf7ae563eb605d7d9080606e4da6106ee7261aa65e99aed66526c34"
+}

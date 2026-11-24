@@ -1,0 +1,27 @@
+{
+  "round": 3,
+  "accepted": false,
+  "model": "deepseek-flash",
+  "usage": {
+    "prompt_tokens": 716,
+    "completion_tokens": 95,
+    "total_tokens": 811,
+    "prompt_tokens_details": {
+      "cached_tokens": 512
+    },
+    "prompt_cache_hit_tokens": 512,
+    "prompt_cache_miss_tokens": 204
+  },
+  "params": {
+    "horizontal_axis": 1,
+    "center_mode": 1,
+    "grip_height": 0.935,
+    "rim_offset": 0.04,
+    "close_steps": 15,
+    "lift_height": 1.07,
+    "release_height": 0.965
+  },
+  "reason": "C4 rejected",
+  "result": "trajectories/spatial_t0/c4/2/round-03/attempt-001/result",
+  "standard_successes": 22
+}

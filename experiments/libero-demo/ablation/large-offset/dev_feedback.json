@@ -1,0 +1,42 @@
+{
+  "policy_id": "spatial_ablation-large-offset",
+  "split": "dev",
+  "backend": "libero",
+  "episodes": 25,
+  "standard_successes": 0,
+  "outcomes": [
+    {
+      "task_key": "spatial_t0",
+      "outcome": "grasp_slip",
+      "count": 23,
+      "example": {
+        "episode_id": "dev_000",
+        "steps_taken": 450,
+        "macro_turns": 0,
+        "sustained_success_step": null
+      }
+    },
+    {
+      "task_key": "spatial_t0",
+      "outcome": "place_or_articulate_fail",
+      "count": 1,
+      "example": {
+        "episode_id": "dev_001",
+        "steps_taken": 450,
+        "macro_turns": 0,
+        "sustained_success_step": null
+      }
+    },
+    {
+      "task_key": "spatial_t0",
+      "outcome": "approach_miss",
+      "count": 1,
+      "example": {
+        "episode_id": "dev_013",
+        "steps_taken": 450,
+        "macro_turns": 0,
+        "sustained_success_step": null
+      }
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "response": {
+    "id": "acf98b08-3cac-430a-b86f-a5800a4d37b9",
+    "object": "chat.completion",
+    "created": 1795450829,
+    "model": "deepseek-flash",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "{\"parameter\": \"grip_height\", \"value\": 0.945, \"rationale\": \"Lowering grip_height from 0.954 to 0.945 lets the fingers seat deeper around the bowl rim, targeting the grasp_slip failures where max_bowl_lift was only 2.8 mm and finger separation after 8 close steps was 18 mm.\"}"
+        },
+        "logprobs": null,
+        "finish_reason": "stop"
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 493,
+      "completion_tokens": 78,
+      "total_tokens": 571,
+      "prompt_tokens_details": {
+        "cached_tokens": 256
+      },
+      "prompt_cache_hit_tokens": 256,
+      "prompt_cache_miss_tokens": 237
+    },
+    "system_fingerprint": "bc19ba97cbe016479903222bb1578db6"
+  }
+}

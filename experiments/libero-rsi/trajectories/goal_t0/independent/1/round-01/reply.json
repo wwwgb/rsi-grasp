@@ -1,0 +1,30 @@
+{
+  "response": {
+    "id": "fa12de02-f61e-440a-be30-b5b1e5debc55",
+    "object": "chat.completion",
+    "created": 1795450600,
+    "model": "deepseek-flash",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "{\"parameter\": \"approach_clearance\", \"value\": 0.085, \"rationale\": \"Grasp slips dominate (13/25) and the close-start handle distance is 18.4 mm with 22.4 mm finger separation after closing, indicating the gripper is arriving poorly aligned/too far in front of the handle and only partially seats on it. Reducing approach_clearance from 0.115 to 0.085 m (within the allowed 0.045-0.155 m range) brings the pre-grasp pose closer to the cabinet face/handle, improving lateral centering and reducing the offset that lets the fingers close on the handle edge and slip during the pull.\"}"
+        },
+        "logprobs": null,
+        "finish_reason": "stop"
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 491,
+      "completion_tokens": 148,
+      "total_tokens": 639,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "prompt_cache_hit_tokens": 0,
+      "prompt_cache_miss_tokens": 491
+    },
+    "system_fingerprint": "bc19ba97cbe016479903222bb1578db6"
+  }
+}

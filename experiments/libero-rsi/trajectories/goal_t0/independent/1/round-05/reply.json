@@ -1,0 +1,30 @@
+{
+  "response": {
+    "id": "88252922-785b-4ddf-8c16-10de3f1a4a98",
+    "object": "chat.completion",
+    "created": 1795451461,
+    "model": "deepseek-flash",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "{\"parameter\": \"approach_clearance\", \"value\": 0.075, \"rationale\": \"Grasp slip is the only failure mode (13/25), with close-start handle distance of 18.4 mm exceeding typical grasp tolerance and only 33.8 mm drawer travel. Reducing approach_clearance from 0.115 to 0.075 brings the pre-grasp close-start closer to the handle, tightening the close distance within grasp tolerance to reduce slip while staying inside [0.045, 0.155].\"}"
+        },
+        "logprobs": null,
+        "finish_reason": "stop"
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 491,
+      "completion_tokens": 114,
+      "total_tokens": 605,
+      "prompt_tokens_details": {
+        "cached_tokens": 256
+      },
+      "prompt_cache_hit_tokens": 256,
+      "prompt_cache_miss_tokens": 235
+    },
+    "system_fingerprint": "bc19ba97cbe016479903222bb1578db6"
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "response": {
+    "id": "f886e748-ca0a-43f4-b871-71ac9f3f59ef",
+    "object": "chat.completion",
+    "created": 1795452233,
+    "model": "deepseek-flash",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "{\"parameter\": \"approach_clearance\", \"value\": 0.155, \"rationale\": \"The fixed controller succeeds 25/25 on dev, but prior rounds show sensitivity to approach_clearance (reductions to 0.115 and 0.095 regressed 12 and 9 episodes) and to tangential perturbations (pull_yaw 4 regressed 25). Increasing approach_clearance from 0.145 to the maximum 0.155 (within [0.045, 0.155]) raises the pre-handle descent clearance so the gripper is less likely to graze the cabinet face or drawer front on the way to the handle, targeting the pre-grasp collision/misalignment failure mode that small clearance reductions exposed. This leaves the proven pull and handle_z unchanged to avoid destabilizing the stable 25/25 baseline.\"}"
+        },
+        "logprobs": null,
+        "finish_reason": "stop"
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 721,
+      "completion_tokens": 180,
+      "total_tokens": 901,
+      "prompt_tokens_details": {
+        "cached_tokens": 128
+      },
+      "prompt_cache_hit_tokens": 128,
+      "prompt_cache_miss_tokens": 593
+    },
+    "system_fingerprint": "bc19ba97cbe016479903222bb1578db6"
+  }
+}

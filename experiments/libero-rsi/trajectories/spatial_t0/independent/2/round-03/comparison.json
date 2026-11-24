@@ -1,0 +1,156 @@
+{
+  "benchmark_revision": "b452ab36fb758ddd4f8374e563e69dbdafe6c83c",
+  "settings": {
+    "split": "dev",
+    "env_backend": "libero",
+    "perception_mode": "rgbd_projection",
+    "noise_sigma_mm": 10.0,
+    "sealed_sha256": "792b1a0dee9acd25d33a27d4ac9d10a53b8b7faa50dd3772cb1d5be591bdec9a"
+  },
+  "complete_split": false,
+  "complete_scope": true,
+  "task_scope": "spatial_t0",
+  "verified_protocol": true,
+  "descriptive_methods": false,
+  "incumbent": {
+    "policy_id": "spatial_height954",
+    "family": "rsi",
+    "control_mode": "osc_delta_eef",
+    "cost_ledger": {
+      "demo_count": 0,
+      "online_episodes": 25,
+      "online_env_steps": 6600,
+      "gpu_hours": 0.0,
+      "llm_unique_calls": 0,
+      "llm_total_calls": 0,
+      "prompt_tokens": 0,
+      "completion_tokens": 0,
+      "reasoning_tokens": 0,
+      "eval_wall_sec": 300.345,
+      "total_tokens": 0
+    }
+  },
+  "candidate": {
+    "policy_id": "spatial_round-03",
+    "family": "rsi",
+    "control_mode": "osc_delta_eef",
+    "cost_ledger": {
+      "demo_count": 0,
+      "online_episodes": 25,
+      "online_env_steps": 2622,
+      "gpu_hours": 0.0,
+      "llm_unique_calls": 0,
+      "llm_total_calls": 0,
+      "prompt_tokens": 0,
+      "completion_tokens": 0,
+      "reasoning_tokens": 0,
+      "eval_wall_sec": 209.966,
+      "total_tokens": 0
+    }
+  },
+  "overall": {
+    "success_1_0x": {
+      "episodes": 25,
+      "incumbent_successes": 13,
+      "candidate_successes": 24,
+      "improved": 11,
+      "regressed": 0,
+      "improved_episode_ids": [
+        "dev_004",
+        "dev_006",
+        "dev_009",
+        "dev_013",
+        "dev_014",
+        "dev_015",
+        "dev_017",
+        "dev_018",
+        "dev_019",
+        "dev_021",
+        "dev_022"
+      ],
+      "regressed_episode_ids": []
+    },
+    "success_1_5x": {
+      "episodes": 25,
+      "incumbent_successes": 13,
+      "candidate_successes": 24,
+      "improved": 11,
+      "regressed": 0,
+      "improved_episode_ids": [
+        "dev_004",
+        "dev_006",
+        "dev_009",
+        "dev_013",
+        "dev_014",
+        "dev_015",
+        "dev_017",
+        "dev_018",
+        "dev_019",
+        "dev_021",
+        "dev_022"
+      ],
+      "regressed_episode_ids": []
+    }
+  },
+  "per_task": {
+    "spatial_t0": {
+      "success_1_0x": {
+        "episodes": 25,
+        "incumbent_successes": 13,
+        "candidate_successes": 24,
+        "improved": 11,
+        "regressed": 0,
+        "improved_episode_ids": [
+          "dev_004",
+          "dev_006",
+          "dev_009",
+          "dev_013",
+          "dev_014",
+          "dev_015",
+          "dev_017",
+          "dev_018",
+          "dev_019",
+          "dev_021",
+          "dev_022"
+        ],
+        "regressed_episode_ids": []
+      },
+      "success_1_5x": {
+        "episodes": 25,
+        "incumbent_successes": 13,
+        "candidate_successes": 24,
+        "improved": 11,
+        "regressed": 0,
+        "improved_episode_ids": [
+          "dev_004",
+          "dev_006",
+          "dev_009",
+          "dev_013",
+          "dev_014",
+          "dev_015",
+          "dev_017",
+          "dev_018",
+          "dev_019",
+          "dev_021",
+          "dev_022"
+        ],
+        "regressed_episode_ids": []
+      }
+    }
+  },
+  "per_ood_axis": {},
+  "failure_clusters": {
+    "incumbent": {
+      "grasp_slip": 12
+    },
+    "candidate": {
+      "place_or_articulate_fail": 1
+    }
+  },
+  "c4_gate": {
+    "accepted": true,
+    "p_value": 0.0009765625,
+    "alpha": 0.05,
+    "metric": "success_1_0x"
+  }
+}

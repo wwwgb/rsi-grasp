@@ -1,0 +1,28 @@
+{
+  "policy_id": "drawer_round-03",
+  "split": "dev",
+  "backend": "libero",
+  "episodes": 25,
+  "standard_successes": 0,
+  "outcomes": [
+    {
+      "task_key": "goal_t0",
+      "outcome": "grasp_slip",
+      "count": 25,
+      "example": {
+        "episode_id": "dev_050",
+        "steps_taken": 450,
+        "macro_turns": 5,
+        "sustained_success_step": null,
+        "max_drawer_travel_mm": 0,
+        "close_start_eef_xyz_mm": [
+          27.9,
+          -118.5,
+          1031.2
+        ],
+        "close_start_handle_distance_mm": 29.6,
+        "finger_separation_after_8_steps_mm": 14.3
+      }
+    }
+  ]
+}

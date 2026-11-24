@@ -1,0 +1,8 @@
+{
+  "policy_id": "drawer_raised-handle",
+  "split": "dev",
+  "backend": "libero",
+  "episodes": 25,
+  "standard_successes": 25,
+  "outcomes": []
+}

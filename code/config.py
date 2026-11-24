@@ -15,7 +15,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 RSI_LAB = os.environ.get(
     "RSI_LAB",
-    "/home/ubuntu/.zcode/workspace/draft-cd40ff47-668f-4092-b5eb-adeae255b916/rsi_lab",
+    os.path.join(HERE, "rsi_lab"),
 )
 if RSI_LAB not in sys.path:
     sys.path.insert(0, RSI_LAB)
@@ -83,6 +83,7 @@ TEMPERATURE = float(os.environ.get("RSI_TEMPERATURE", "0.8"))
 MAX_TOKENS = int(os.environ.get("RSI_MAX_TOKENS", "32768"))
 
 # ---- 产出 ----
-RUNS = os.path.join(HERE, "runs")
+ARTIFACTS = os.environ.get("RSI_ARTIFACTS", HERE)
+RUNS = os.path.join(ARTIFACTS, "runs")
 BENCH = os.path.join(HERE, "bench")
-OUTBOX = os.path.join(HERE, "outbox")
+OUTBOX = os.path.join(ARTIFACTS, "outbox")

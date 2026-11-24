@@ -1,0 +1,245 @@
+{
+  "prior_episodes": 220,
+  "reservations": [
+    {
+      "episodes": 25,
+      "attempt": "probes/spatial_t0/height950/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "probes/goal_t0/tilt75/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "probes/goal_t0/tilt90-short-pull/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "probes/spatial_t0/height954/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "probes/goal_t0/raised-handle/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "probes/goal_t0/tilt55/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "probes/goal_t0/tilt60/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "probes/goal_t0/tilt65/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "probes/goal_t0/tilt70/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "probes/goal_t0/pull141/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "probes/goal_t0/tilt59p5/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "probes/goal_t0/tilt58/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "probes/goal_t0/tilt59/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "trajectories/spatial_t0/independent/2/round-01/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "trajectories/spatial_t0/c4/1/round-01/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "trajectories/spatial_t0/c4/2/round-01/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "trajectories/spatial_t0/independent/1/round-01/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "trajectories/goal_t0/c4/1/round-01/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "trajectories/goal_t0/independent/1/round-01/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "trajectories/goal_t0/c4/2/round-01/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "trajectories/goal_t0/independent/2/round-01/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "trajectories/spatial_t0/independent/2/round-02/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "trajectories/spatial_t0/c4/2/round-02/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "trajectories/goal_t0/c4/1/round-02/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "trajectories/spatial_t0/independent/1/round-02/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "trajectories/goal_t0/c4/2/round-02/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "trajectories/goal_t0/independent/1/round-02/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "trajectories/goal_t0/independent/2/round-03/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "trajectories/spatial_t0/c4/1/round-02/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "trajectories/spatial_t0/independent/2/round-03/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "trajectories/goal_t0/c4/1/round-03/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "trajectories/spatial_t0/c4/2/round-03/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "trajectories/goal_t0/independent/2/round-04/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "trajectories/spatial_t0/independent/1/round-05/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "trajectories/goal_t0/c4/2/round-03/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "trajectories/spatial_t0/c4/1/round-03/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "trajectories/goal_t0/independent/1/round-03/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "trajectories/spatial_t0/independent/2/round-04/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "trajectories/goal_t0/c4/1/round-05/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "trajectories/spatial_t0/c4/2/round-04/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "trajectories/spatial_t0/independent/1/round-07/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "trajectories/spatial_t0/c4/1/round-04/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "trajectories/goal_t0/independent/2/round-05/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "trajectories/goal_t0/c4/2/round-04/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "trajectories/goal_t0/independent/1/round-05/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "trajectories/goal_t0/c4/1/round-06/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "trajectories/spatial_t0/c4/2/round-05/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "trajectories/spatial_t0/independent/2/round-05/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "trajectories/spatial_t0/c4/1/round-05/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "trajectories/goal_t0/c4/1/round-07/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "trajectories/goal_t0/independent/2/round-06/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "trajectories/goal_t0/c4/2/round-05/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "trajectories/goal_t0/independent/1/round-07/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "trajectories/spatial_t0/c4/2/round-06/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "trajectories/spatial_t0/c4/1/round-06/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "trajectories/goal_t0/c4/2/round-06/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "trajectories/spatial_t0/independent/2/round-06/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "trajectories/spatial_t0/c4/2/round-07/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "trajectories/spatial_t0/c4/1/round-07/attempt-001"
+    },
+    {
+      "episodes": 25,
+      "attempt": "trajectories/goal_t0/c4/2/round-07/attempt-001"
+    }
+  ]
+}

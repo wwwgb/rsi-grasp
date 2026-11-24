@@ -1,0 +1,50 @@
+{
+  "v3_independent_1": {
+    "all": {
+      "total": 100,
+      "success": 53,
+      "success_not_held": 0
+    },
+    "on_table": {
+      "total": 54,
+      "success": 33,
+      "success_not_held": 0
+    }
+  },
+  "v3_iterative_1": {
+    "all": {
+      "total": 100,
+      "success": 91,
+      "success_not_held": 0
+    },
+    "on_table": {
+      "total": 54,
+      "success": 51,
+      "success_not_held": 0
+    }
+  },
+  "v3_independent_2": {
+    "all": {
+      "total": 100,
+      "success": 53,
+      "success_not_held": 0
+    },
+    "on_table": {
+      "total": 54,
+      "success": 33,
+      "success_not_held": 0
+    }
+  },
+  "v3_iterative_2": {
+    "all": {
+      "total": 100,
+      "success": 92,
+      "success_not_held": 55
+    },
+    "on_table": {
+      "total": 54,
+      "success": 53,
+      "success_not_held": 53
+    }
+  }
+}

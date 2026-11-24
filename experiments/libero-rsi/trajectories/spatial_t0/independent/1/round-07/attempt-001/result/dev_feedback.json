@@ -1,0 +1,63 @@
+{
+  "policy_id": "spatial_round-07",
+  "split": "dev",
+  "backend": "libero",
+  "episodes": 25,
+  "standard_successes": 14,
+  "outcomes": [
+    {
+      "task_key": "spatial_t0",
+      "outcome": "grasp_slip",
+      "count": 9,
+      "example": {
+        "episode_id": "dev_002",
+        "steps_taken": 450,
+        "macro_turns": 0,
+        "sustained_success_step": null,
+        "max_bowl_lift_mm": 43.7,
+        "close_start_eef_xyz_mm": [
+          -63.1,
+          150.1,
+          954.4
+        ],
+        "finger_separation_after_8_steps_mm": 13.5
+      }
+    },
+    {
+      "task_key": "spatial_t0",
+      "outcome": "approach_miss",
+      "count": 1,
+      "example": {
+        "episode_id": "dev_013",
+        "steps_taken": 450,
+        "macro_turns": 0,
+        "sustained_success_step": null,
+        "max_bowl_lift_mm": 7.7,
+        "close_start_eef_xyz_mm": [
+          -38.7,
+          156.1,
+          955.7
+        ],
+        "finger_separation_after_8_steps_mm": 13.4
+      }
+    },
+    {
+      "task_key": "spatial_t0",
+      "outcome": "place_or_articulate_fail",
+      "count": 1,
+      "example": {
+        "episode_id": "dev_019",
+        "steps_taken": 450,
+        "macro_turns": 0,
+        "sustained_success_step": null,
+        "max_bowl_lift_mm": 29.5,
+        "close_start_eef_xyz_mm": [
+          -68.5,
+          127.4,
+          954.1
+        ],
+        "finger_separation_after_8_steps_mm": 13.5
+      }
+    }
+  ]
+}

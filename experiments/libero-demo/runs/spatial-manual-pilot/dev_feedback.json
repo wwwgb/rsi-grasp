@@ -1,0 +1,8 @@
+{
+  "policy_id": "spatial_manual-calibration",
+  "split": "dev",
+  "backend": "libero",
+  "episodes": 3,
+  "standard_successes": 3,
+  "outcomes": []
+}

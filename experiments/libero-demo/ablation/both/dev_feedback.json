@@ -1,0 +1,20 @@
+{
+  "policy_id": "spatial_ablation-both",
+  "split": "dev",
+  "backend": "libero",
+  "episodes": 25,
+  "standard_successes": 22,
+  "outcomes": [
+    {
+      "task_key": "spatial_t0",
+      "outcome": "grasp_slip",
+      "count": 3,
+      "example": {
+        "episode_id": "dev_013",
+        "steps_taken": 450,
+        "macro_turns": 0,
+        "sustained_success_step": null
+      }
+    }
+  ]
+}

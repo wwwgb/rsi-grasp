@@ -1,0 +1,148 @@
+\documentclass{article}
+\usepackage[paperwidth=420mm,paperheight=594mm,margin=17mm]{geometry}
+\usepackage{fontspec,graphicx,xcolor,booktabs,hyperref}
+\input{team.tex}
+\IfFileExists{/System/Library/Fonts/Supplemental/Arial.ttf}{%
+  \setsansfont[Path={/System/Library/Fonts/Supplemental/},BoldFont={Arial Bold.ttf},ItalicFont={Arial Italic.ttf}]{Arial.ttf}%
+}{%
+  \setsansfont{TeX Gyre Heros}%
+}
+\graphicspath{{../../figures/}{../../media/}{../../experiments/libero-demo/presentation/}}
+\definecolor{ink}{HTML}{132A3B}
+\definecolor{muted}{HTML}{385261}
+\definecolor{teal}{HTML}{126263}
+\definecolor{pale}{HTML}{E9F4F2}
+\definecolor{line}{HTML}{CAD9DF}
+\hypersetup{hidelinks,pdftitle={Do LLM-Generated Robot Policy Patches Transfer?},
+  pdfsubject={A2 poster for the CUHK-Shenzhen NLP Final Project}}
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\setlength{\fboxsep}{16pt}
+\renewcommand{\familydefault}{\sfdefault}
+\newcommand{\heading}[1]{{\fontsize{30}{36}\selectfont\bfseries\color{ink}#1\par}\vspace{8pt}}
+\newcommand{\copytext}{\raggedright\fontsize{22}{27}\selectfont\color{ink}}
+\newcommand{\smalltext}{\raggedright\fontsize{19}{23}\selectfont\color{muted}}
+\newcommand{\posterlabel}[1]{{\fontsize{18}{22}\selectfont\bfseries\color{teal}#1}}
+\newcommand{\rulebar}{\textcolor{line}{\rule{\linewidth}{1.3pt}}}
+\begin{document}
+\posterlabel{CUHK-Shenzhen Natural Language Processing \enspace\textbar\enspace Fall 2026 \enspace\textbar\enspace Track A5}
+
+\vspace{12pt}
+{\fontsize{45}{53}\selectfont\bfseries\color{ink}Do LLM-generated robot policy patches transfer?\par}
+\vspace{11pt}
+{\fontsize{26}{31}\selectfont\color{muted}\gong\quad \lv\quad \hou\par}
+\vspace{12pt}
+
+\colorbox{pale}{\begin{minipage}[c]{\dimexpr\linewidth-2\fboxsep\relax}
+\begin{minipage}[c]{.55\linewidth}
+\posterlabel{FETCH HELD-OUT SUCCESS}\par
+\vspace{5pt}
+{\fontsize{67}{73}\selectfont\bfseries\color{teal}95\%}\hspace{19pt}
+{\fontsize{32}{38}\selectfont\color{muted}vs.}\hspace{19pt}
+{\fontsize{67}{73}\selectfont\bfseries\color{ink}56\%}\par
+{\fontsize{24}{29}\selectfont\color{ink}Iterative C4 vs. independent sampling}
+\end{minipage}\hfill
+\begin{minipage}[c]{.42\linewidth}
+\copytext
+With the same 20-request budget, iterative repair was \textbf{39 percentage points} ahead on average. Both procedures used DeepSeek Flash. Each was repeated twice.
+\end{minipage}
+\end{minipage}}
+
+\vspace{15pt}
+\begin{minipage}[t]{.48\linewidth}
+\heading{How the comparison works}
+\copytext
+The model reads the controller and its failure summary, then proposes a patch of at most 20 changed lines. Both procedures use the same 100 development scenes.
+
+\vspace{8pt}
+\textbf{Independent sampling} always starts from CaPV0 and returns the strongest eligible proposal.
+
+\vspace{8pt}
+\textbf{Iterative C4} carries accepted code and rejection feedback forward. The paired gate requires more improvements than regressions and \textit{p} \textless{} .05.
+
+\vspace{8pt}
+Four finalists were locked and scored together on 100 new scenes.
+\end{minipage}\hfill
+\begin{minipage}[t]{.48\linewidth}
+\heading{Final scores}
+\resizebox{\linewidth}{!}{%
+\fontsize{10}{12}\selectfont\color{ink}
+\renewcommand{\arraystretch}{1.17}
+\begin{tabular*}{225pt}{@{\extracolsep{\fill}}lrr@{}}
+\toprule
+Procedure & Development & Holdout \\
+\midrule
+CaPV0 & 31\% & 34\% \\
+Independent 1 & 53\% & 56\% \\
+Independent 2 & 53\% & 56\% \\
+Iterative C4 1 & 91\% & 92\% \\
+Iterative C4 2 & 92\% & 98\% \\
+\bottomrule
+\end{tabular*}}
+
+\vspace{12pt}
+\smalltext
+Seven independent proposals per run exceeded the edit cap. All iterative proposals reached full evaluation. This is a comparison of the complete procedures.
+\end{minipage}
+
+\vspace{12pt}
+\rulebar
+\vspace{8pt}
+\begin{minipage}[t]{.48\linewidth}
+\heading{Fetch patch replay}
+\includegraphics[width=\linewidth]{flash_c4_seed2290_comparison.png}\par
+\vspace{6pt}
+\smalltext
+In this development scene, an accepted patch reduced the final object-to-goal distance from 19.6 to 2.1 cm. Across all 100 development scenes it improved 43 and regressed zero.
+\end{minipage}\hfill
+\begin{minipage}[t]{.48\linewidth}
+\heading{LIBERO-Plus follow-up}
+\includegraphics[width=\linewidth]{dev_000-manual-comparison.png}\par
+\vspace{6pt}
+\smalltext
+The picture shows a manual pilot replay. In the separate formal comparison, independent sampling led by 4 points on bowl placement and C4 led by 36 points on drawer opening.
+\end{minipage}
+
+\vspace{28pt}
+\begin{minipage}[t]{.48\linewidth}
+\posterlabel{LIBERO HELD-OUT SUCCESS}\par
+\vspace{6pt}
+\resizebox{\linewidth}{!}{%
+\fontsize{10}{12}\selectfont\color{ink}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular*}{225pt}{@{\extracolsep{\fill}}lrr@{}}
+\toprule
+Task & Independent & C4\\
+\midrule
+Bowl placement & \textbf{100\%} & 96\%\\
+Drawer opening & 64\% & \textbf{100\%}\\
+\bottomrule
+\end{tabular*}}\par
+\vspace{8pt}
+\smalltext
+Each cell is the mean of two seven-request runs on the same 25 held-out episodes per task. One independent drawer run fell back to the baseline.
+\end{minipage}\hfill
+\begin{minipage}[t]{.48\linewidth}
+\posterlabel{DRAWER OPENING REPLAY}\par
+\vspace{6pt}
+\includegraphics[width=\linewidth]{dev_052-drawer-comparison.png}\par
+\vspace{6pt}
+\smalltext
+A manual change to horizontal gripping opened the middle drawer in all three development examples, up from zero.
+\end{minipage}
+
+\vspace{17pt}
+\rulebar
+\vspace{10pt}
+\begin{minipage}[t]{.49\linewidth}
+\posterlabel{PLACEMENT DIAGNOSTIC}\par
+\smalltext
+The best finalist placed and released on 53 of 54 tabletop development scenes under the joint criterion. The other three scored zero.
+\end{minipage}\hfill
+\begin{minipage}[t]{.48\linewidth}
+\posterlabel{LIMITATION}\par
+\smalltext
+Each task has two runs per procedure. All four LIBERO C4 runs retained one change. LIBERO holdouts tested fresh initial states from the same distribution.
+\end{minipage}
+
+\end{document}

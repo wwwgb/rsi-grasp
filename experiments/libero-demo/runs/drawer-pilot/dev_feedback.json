@@ -1,0 +1,20 @@
+{
+  "policy_id": "drawer_calibrated",
+  "split": "dev",
+  "backend": "libero",
+  "episodes": 3,
+  "standard_successes": 0,
+  "outcomes": [
+    {
+      "task_key": "goal_t0",
+      "outcome": "approach_miss",
+      "count": 3,
+      "example": {
+        "episode_id": "dev_050",
+        "steps_taken": 450,
+        "macro_turns": 5,
+        "sustained_success_step": null
+      }
+    }
+  ]
+}
