@@ -15,6 +15,8 @@ python3 -m pip install -r requirements.txt
 python3 reeval.py --policy code/outbox/v2_c4_r01.py --split A
 ```
 
+纯标准库单元测试可用 `python3 -m unittest code/tests/test_libero_*.py` 离线运行；完整单元测试（含 `test_protocol.py` 与 `test_search.py`）需在安装 `requirements.txt` 的仿真环境中执行 `python3 -m unittest discover -s code/tests`。
+
 开发闭环、环境和 API 设置见 [复现指南](START_HERE.md)。API 密钥通过环境变量提供。历史考卷的种子随包公开以便复现，未来实验使用另行冻结的新考卷。
 
 ## v2 主实验
@@ -43,7 +45,7 @@ python3 code/report_v3.py experiments/v3-flash
 
 RSI Grasp 可以接入 LIBERO-RSI Bench 的四个机械臂任务，在相同回合上配对比较策略，导出按任务归纳的开发集失败反馈，并按四类扰动汇总域外测试结果。策略可以通过本地 Python 类或 HTTP 接入。四任务 mock 和两种接入方式已通过验证。真实仿真的碗放盘对照和抽屉展示见 [LIBERO 展示实验](experiments/libero-demo/README.md)。环境配置与接口见 [LIBERO 扩展指南](docs/LIBERO_EXTENSION.md)。
 
-碗放盘和开中间抽屉已完成同预算对照及域内留出测试。C4 相对独立采样的平均留出成功率在碗放盘低 4 个百分点、在开抽屉高 36 个百分点。见 [双任务正式实验](experiments/libero-rsi/README.md)和 [实现方案](docs/LIBERO_RSI_PLAN.md)。
+碗放盘和开中间抽屉已完成同预算对照及域内留出测试。C4 相对独立采样的平均留出成功率在碗放盘低 4 个百分点、在开抽屉高 36 个百分点。见 [双任务正式实验](experiments/libero-rsi/README.md)和 [实现方案](docs/LIBERO_RSI_PLAN.md)。离线复核 LIBERO 成绩表需先按 [LIBERO 扩展指南](docs/LIBERO_EXTENSION.md) 检出固定上游仓库至 `$BENCHMARK`，再运行 `python3 code/report_libero_rsi.py --benchmark "$BENCHMARK" --run experiments/libero-rsi`。
 
 ## 项目材料
 
